@@ -158,11 +158,11 @@ of its own, put on the `PATH` for that shell only. The full-chain check below al
 `ynr-stub-vendor`, from the same release:
 
 ```bash
-gh release download v0.5.0 -R eyelock/ynr \
-  -p 'ynr_0.5.0_darwin_arm64.tar.gz' -p 'ynr-stub-vendor_0.5.0_darwin_arm64.tar.gz' -p checksums.txt
+gh release download v0.6.0 -R eyelock/ynr \
+  -p 'ynr_0.6.0_darwin_arm64.tar.gz' -p 'ynr-stub-vendor_0.6.0_darwin_arm64.tar.gz' -p checksums.txt
 shasum -a 256 --check --ignore-missing checksums.txt
-mkdir ynr-bin && tar -xzf ynr_0.5.0_darwin_arm64.tar.gz -C ynr-bin ynr
-tar -xzf ynr-stub-vendor_0.5.0_darwin_arm64.tar.gz -C ynr-bin ynr-stub-vendor
+mkdir ynr-bin && tar -xzf ynr_0.6.0_darwin_arm64.tar.gz -C ynr-bin ynr
+tar -xzf ynr-stub-vendor_0.6.0_darwin_arm64.tar.gz -C ynr-bin ynr-stub-vendor
 PATH="$PWD/ynr-bin:$PATH" make conformance
 ```
 
@@ -190,14 +190,14 @@ the collector on, and a receiver of its own as `ynr serve`'s upstream. HOME, `XD
 `YNH_HOME` are its own. It uses no model, no network and no docker.
 
 The lane runs on the `process` executor, which ynf allows with `--interactive`. Its harness is `.`,
-the one the repository carries in `.agents/harness/`. ynh 0.14.0 lists `agent-run-harness-path`,
+the one the repository carries in `.agents/harness/`. ynh 0.18.0 lists `agent-run-harness-path`,
 so ynf passes the folder to `ynh agent run --harness` as a path and installs nothing, with a ynh home
 of the run's own (never yours); the focus is read from the checkout. The check asserts the run
 converged, that the record shows an absolute `--harness` path and the ynh features, and that your
 ynh home is as it was. `ynf.lane.harness` holds what the lane names, `.`.
 
 The check then runs a second lane, whose harness is pinned from a local bare repository at a tag
-(`file://.../chain.git@v0.1.0`), with a target repository that carries no harness at all. A pin
+(`file://.../chain.git@<full-sha>`), with a target repository that carries no harness at all. A pin
 always takes the install step: ynf has ynh install that tag into the run's own home, and the check
 asserts the run converged, that the run record names the harness, its version, the pin and the
 commit the tag points at, and that your ynh home is as it was. `ynf.lane.harness` holds the id ynh

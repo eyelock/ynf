@@ -84,6 +84,9 @@ func (y YnhRunner) Command(s Spec) ([]string, error) {
 	if profile == "" && s.Focus != nil {
 		profile = s.Focus.Profile
 	}
+	if s.Trust && !s.InImage {
+		argv = append(argv, "--trust")
+	}
 	if profile != "" {
 		argv = append(argv, "--profile", profile)
 	}
@@ -111,7 +114,13 @@ func (y YnhRunner) Command(s Spec) ([]string, error) {
 			argv = append(argv, "--max-tokens", strconv.Itoa(b.MaxTokens))
 		}
 		if b.MaxWall != "" {
-			argv = append(argv, "--max-wall", b.MaxWall)
+			// ynh takes Go durations only, so a day count (2d) is converted here; a value already in
+			// Go form is passed as written.
+			wall, err := goDuration(b.MaxWall)
+			if err != nil {
+				return nil, fmt.Errorf("max_wall %q is not a duration: %w", b.MaxWall, err)
+			}
+			argv = append(argv, "--max-wall", wall)
 		}
 	}
 	if len(y.Cfg.SensorScope) > 0 {
@@ -132,6 +141,19 @@ func (y YnhRunner) Command(s Spec) ([]string, error) {
 	return argv, nil
 }
 
+// goDuration returns s as a duration ynh accepts: it is refused when ynf cannot read it, converted
+// when it counts days, and otherwise returned unchanged.
+func goDuration(s string) (string, error) {
+	d, err := policy.ParseDuration(s)
+	if err != nil {
+		return "", err
+	}
+	if strings.HasSuffix(s, "d") {
+		return d.String(), nil
+	}
+	return s, nil
+}
+
 // Interpret implements Runner. ynh prints one JSON object on every path with --format json.
 func (y YnhRunner) Interpret(exit int, stdout []byte, _ string) Result {
 	outcome, ok := ynhOutcomes[exit]
@@ -140,7 +162,10 @@ func (y YnhRunner) Interpret(exit int, stdout []byte, _ string) Result {
 	}
 	r := Result{Outcome: outcome}
 	var res struct {
-		Reason    string `json:"reason"`
+		Reason string `json:"reason"`
+		// ErrorCode is ynh's structured code of a refusal: "untrusted" when the trust gate
+		// refused the harness.
+		ErrorCode string `json:"error_code"`
 		SessionID string `json:"session_id"`
 		Backend   string `json:"backend"`
 		Model     string `json:"model"`
@@ -169,6 +194,12 @@ func (y YnhRunner) Interpret(exit int, stdout []byte, _ string) Result {
 	}
 	if json.Unmarshal(stdout, &res) == nil {
 		r.Detail, r.Session = res.Reason, res.SessionID
+		// A harness nobody accepted is the operator's to fix, whatever exit code carried it, and a
+		// retry would be refused the same way. The detail leads with the code so a record says why.
+		if res.ErrorCode == "untrusted" {
+			r.Outcome = OperatorError
+			r.Detail = "untrusted: " + res.Reason
+		}
 		if res.Model != "" {
 			r.Model = res.Backend + "/" + res.Model
 		}
