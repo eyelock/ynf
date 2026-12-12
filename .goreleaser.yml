@@ -85,7 +85,7 @@ brews:
     description: "Your named factory: the event-driven outer loop around agent runs"
     license: "MIT"
     test: |
-      system "#{bin}/ynf", "version"
+      system bin/"ynf", "version"
     install: |
       bin.install "ynf"
       libexec.install Dir["libexec/*"]
