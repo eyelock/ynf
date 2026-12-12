@@ -159,3 +159,20 @@ func TestClaimMissingItem(t *testing.T) {
 		t.Fatal("created a duplicate item")
 	}
 }
+
+// A heartbeat tick taken just before the step ends can reach Renew after Release has cleared the
+// lease; it must report ErrLost, not panic (ynf release gate, v0.4.4).
+func TestRenewAfterReleaseIsLostNotPanic(t *testing.T) {
+	s, key := setup(t)
+	ctx := context.Background()
+	h, err := lease.Claim(ctx, s, key, "a", "step", time.Minute, newClock().now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Release(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Renew(ctx); !errors.Is(err, lease.ErrLost) {
+		t.Fatalf("Renew after Release = %v, want ErrLost", err)
+	}
+}

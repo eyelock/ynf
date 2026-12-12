@@ -126,11 +126,13 @@ func (h *Holder) Save(ctx context.Context, it item.Item) error {
 	return h.put(ctx, it)
 }
 
-// Renew extends the lease. A holder whose renewal fails must stop.
+// Renew extends the lease. A holder whose renewal fails must stop. A released holder has no
+// lease to extend, so a renewal that loses the race with Release (a heartbeat tick already
+// taken when the step ended) reports ErrLost rather than dereferencing the cleared lease.
 func (h *Holder) Renew(ctx context.Context) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.lost {
+	if h.lost || h.item.Lease == nil {
 		return ErrLost
 	}
 	it := h.item
