@@ -3,23 +3,32 @@ name: bump-ynr
 # (YNR_VERSION in ci.yml), so conformance runs against the latest ynr. The pull request's own
 # CI run is the proof: it is merged only if conformance passes.
 on:
-  # The weekly schedule (cron "17 6 * * 1") is held back until ynf #238 brings the GitHub App
-  # token: with github.token the push of ci.yml is refused, so a scheduled run would fail every
-  # week. Put the schedule back together with the token.
+  # Weekly, Monday 06:17 UTC. The job uses the Wheelhouse GitHub App's installation token (ynf #238):
+  # with github.token the push of ci.yml is refused, and a pull request it opened would not run CI.
+  # The token needs the repository secrets BUMP_APP_ID and BUMP_APP_PRIVATE_KEY (the app installed
+  # on this repository with Contents, Pull requests and Workflows write); without them the run fails.
+  schedule:
+    - cron: "17 6 * * 1"
   workflow_dispatch:
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 jobs:
   bump:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - name: Mint the GitHub App's installation token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          app-id: ${{ secrets.BUMP_APP_ID }}
+          private-key: ${{ secrets.BUMP_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           ref: develop
+          token: ${{ steps.app.outputs.token }}
       - name: Open a bump pull request when a newer ynr release exists
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |
           set -euo pipefail
           latest="$(gh release view -R eyelock/ynr --json tagName -q .tagName)"
