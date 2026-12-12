@@ -13,7 +13,8 @@ changes land on `develop` through feature pull requests, and a release branch ca
 
 2. **Pin the tools the factory image pairs with.** `images/factory/versions.env` names the ynh and
    ynm releases the image is built from (ADR-009). Bump them to the releases this version is
-   tested with, and commit.
+   tested with, and commit. The GitHub release's notes end with a "Tested with" section naming
+   these two versions, written from this file by the release workflow.
 
 3. **Prove it.** All three must pass on the release branch:
 
@@ -25,7 +26,7 @@ changes land on `develop` through feature pull requests, and a release branch ca
    ```
 
 4. **Open a pull request from `release/vX.Y.Z` into `main`,** with the release notes as its
-   description, and merge it with **Create a merge commit** (not squash) once CI is green. GitHub
+   description (name the pinned ynh and ynm versions in them), and merge it with **Create a merge commit** (not squash) once CI is green. GitHub
    deletes the release branch when it merges.
 
 5. **Tag `vX.Y.Z` on `main` and push the tag.**
