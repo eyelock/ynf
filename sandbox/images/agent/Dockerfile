@@ -2,7 +2,7 @@
 # harness's sensors run, golangci-lint and the Go toolchain. `ynh image --base` builds each harness
 # image on it.
 ARG YNH_BASE=ghcr.io/eyelock/ynh:0.18.0
-# The golangci-lint release is the repository's one pin, .golangci-lint-version: the sandbox
+# The golangci-lint release is the one pin ynf's own builds read, .golangci-lint-version: the sandbox
 # Makefile passes it as this build arg, so a bump there reaches this image too.
 FROM golang:1.27-alpine AS go
 ARG GOLANGCI_LINT_VERSION
