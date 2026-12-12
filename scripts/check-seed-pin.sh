@@ -1,6 +1,6 @@
 #!/bin/sh
 # Fails, naming both pins, when the golangci-lint version pinned in sandbox/seed's CI differs from
-# the repository's one pin, .golangci-lint-version. The seeded repository stands alone and cannot
+# the one pin ynf's own builds read, .golangci-lint-version. The seeded repository stands alone and cannot
 # read that file, so its pin is a second copy that this check keeps honest.
 # Usage: check-seed-pin.sh [PIN_FILE [SEED_CI_FILE]]
 set -eu
