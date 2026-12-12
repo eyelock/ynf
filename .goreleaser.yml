@@ -75,6 +75,15 @@ changelog:
   filters:
     exclude: ["^docs:", "^test:", "^ci:"]
 
+release:
+  # The pairing the release is tested with, from images/factory/versions.env (the release job
+  # exports it as YNH_VERSION and YNM_VERSION).
+  footer: |
+    ## Tested with
+
+    This ynf is tested with ynh {{ .Env.YNH_VERSION }} and ynm {{ .Env.YNM_VERSION }}, the
+    releases its factory image `ghcr.io/eyelock/ynf-factory:{{ .Version }}` is built from.
+
 brews:
   - repository:
       owner: eyelock
