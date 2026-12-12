@@ -144,6 +144,28 @@ request, so it does nothing for review paths. A pull request that already exists
 gains the label. The enforced version is CODEOWNERS plus a ruleset requiring code-owner review;
 that file is one of the built-in protected paths, so a person maintains it.
 
+## What `resume_with` does
+
+`resume_with: review_comments | ci_output` behaves as `retry` with a cap, and the value changes nothing
+but the reason recorded. It does not resume a session (no `ynh agent run --resume`), and it fetches no
+review comment bodies and no CI logs. The next run is a fresh run from the pull request's branch, told
+only:
+
+| Reaction | The feedback the run is given |
+|---|---|
+| `changes_requested` | the fixed sentence "A reviewer requested changes on the pull request." |
+| `ci_failed` | the names of the failing checks |
+
+`max` caps the resumes, and `then` (default `escalate`) says what happens after. Both `review_comments`
+and `ci_output` are accepted by the schema and treated alike.
+
+`changes_requested` is read only while the item is `in_review`, which it reaches once CI is green. A
+review that requests changes while CI is still pending or failing is not acted on until then.
+
+Accepted as it stands (ynf #219): feeding review comment text or CI output to the run is not built.
+Doing so needs decisions not yet made: what `ynh agent run --resume` should resume, how much log text
+to pass, and how reviewer-written text is quoted to the agent.
+
 ## Outcomes
 
 A run ends in one of ynf's outcomes (ADR-012), which `when` reacts to:
