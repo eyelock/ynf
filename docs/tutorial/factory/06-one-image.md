@@ -144,7 +144,7 @@ ok    forge default            github.com: reached <you>/ynf-sandbox
 ok    tracker tracker          tracker.ynf-sandbox.invalid: its server has the tools it is configured to call
 ok    git                      git version <version>
 --    docker                   not needed: no lane runs in docker here
-ok    ynh                      0.18.2, capabilities 0.11.0, features agent-run-fetches-includes, agent-run-harness-path, delegate-graph-flattens, include-cycles-resolve, run-labels, trust-counts-composed-mcp-servers, workspace-folders: detected, used by a lane with no runner and a ynh block
+ok    ynh                      0.18.2, capabilities 0.11.0, features agent-run-fetches-includes, agent-run-harness-path, delegate-graph-flattens, include-cycles-resolve, run-labels, trust-counts-composed-mcp-servers, trust-folder-includes, trust-show-image, workspace-folders: detected, used by a lane with no runner and a ynh block
 ok    ynm                      @ynm/cli/<version> linux-<arch> node-<version>
 --    ynr                      not found or not working (ynr: exec: "ynr": executable file not found in $PATH)
 ok    memory                   off: memory.provider is none
