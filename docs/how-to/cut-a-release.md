@@ -41,7 +41,8 @@ changes land on `develop` through feature pull requests, and a release branch ca
 
    - **check:** runs `make check` again on the tag;
    - **release:** GoReleaser builds ynf for macOS and Linux, signs the checksums with cosign
-     (keyless), attaches SBOMs, publishes the GitHub release, and pushes `Formula/ynf.rb` to
+     (keyless), attaches SBOMs, and publishes the GitHub release. It only renders `Formula/ynf.rb`
+     (`skip_upload`); the `formula-version-strip` step then strips its version line and commits it to
      `eyelock/homebrew-tap` with `RELEASE_TOKEN`;
    - **factory image:** builds `ghcr.io/eyelock/ynf-factory:X.Y.Z` and `:latest` for amd64 and
      arm64 from the pinned ynh and ynm releases, reading ynm's release with `RELEASE_TOKEN`.

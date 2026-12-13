@@ -85,7 +85,10 @@ release:
     releases its factory image `ghcr.io/eyelock/ynf-factory:{{ .Version }}` is built from.
 
 brews:
-  - repository:
+  # The formula is rendered but not pushed: the release workflow strips the redundant version line
+  # and commits it to the tap (eyelock/actions formula-version-strip).
+  - skip_upload: true
+    repository:
       owner: eyelock
       name: homebrew-tap
       token: "{{ .Env.GITHUB_TOKEN }}"

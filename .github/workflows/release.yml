@@ -54,8 +54,14 @@ jobs:
           version: "~> v2"
           args: release --clean
         env:
-          # Writes the release here and the formula to eyelock/homebrew-tap.
+          # Writes the release here. The formula is rendered but not uploaded (skip_upload).
           GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+      # .goreleaser.yml sets skip_upload on brews, so the formula is only rendered into dist/. This
+      # strips its redundant version line and commits it to eyelock/homebrew-tap.
+      - uses: eyelock/actions/formula-version-strip@54dcca4959df3464cad3488e32cf8bd797321bc6  # formula-version-strip-v1.0.0
+        with:
+          formula: dist/homebrew/Formula/ynf.rb
+          tap-token: ${{ secrets.RELEASE_TOKEN }}
 
   factory-image:
     # ynf's factory image (ADR-009): ynh's image at the version images/factory/versions.env pairs,
