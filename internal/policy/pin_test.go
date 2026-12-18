@@ -86,3 +86,28 @@ lanes:
 		t.Errorf("%+v", p)
 	}
 }
+
+func TestLoadRefusesAFocusOnAnInstalledHarness(t *testing.T) {
+	doc := `version: 1
+lanes:
+  a:
+    kind: originate
+    intake: [{github.search: "label:x", every: 5m}]
+    run:
+      runner: ynh
+      executor: process
+      ynh: {harness: "local/chain@1.0", focus: tidy}
+    when: {converged: open_pr}
+`
+	_, err := policy.Load([]byte(doc))
+	if err == nil || !strings.Contains(err.Error(), `lane a: focus "tidy": the harness local/chain@1.0 cannot be read`) {
+		t.Fatalf("%v", err)
+	}
+	if _, err := policy.Load([]byte(strings.Replace(doc, ", focus: tidy", "", 1))); err != nil {
+		t.Fatalf("an installed id without a focus: %v", err)
+	}
+	pinned := strings.Replace(doc, "local/chain@1.0", "github.com/org/harness@v1", 1)
+	if _, err := policy.Load([]byte(pinned)); err != nil {
+		t.Fatalf("a pinned harness with a focus: %v", err)
+	}
+}

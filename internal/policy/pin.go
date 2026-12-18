@@ -227,8 +227,14 @@ func (f *File) Pins() map[string]Pin {
 func (f *File) checkHarnesses() error {
 	for _, name := range f.Names() {
 		if y := f.Lanes[name].Run.Ynh; y != nil {
-			if _, _, err := ParsePin(y.Harness); err != nil {
+			_, isPin, err := ParsePin(y.Harness)
+			if err != nil {
 				return fmt.Errorf("lane %s: run.ynh.%w", name, err)
+			}
+			// An installed id carries a version (@) and is no pin: ynf never reads it on the
+			// host, so it cannot resolve a focus (the run refuses it the same way).
+			if !isPin && y.Focus != "" && strings.Contains(y.Harness, "@") {
+				return fmt.Errorf("lane %s: focus %q: the harness %s cannot be read, so its focus cannot be resolved: use a folder in the repository or a pinned harness", name, y.Focus, y.Harness)
 			}
 		}
 	}
