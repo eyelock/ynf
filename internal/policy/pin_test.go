@@ -111,3 +111,35 @@ lanes:
 		t.Fatalf("a pinned harness with a focus: %v", err)
 	}
 }
+
+func TestLoadAllowsAFocusOnAnInstalledHarnessInAnImage(t *testing.T) {
+	const image = "ghcr.io/eyelock/ynh-lint@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	for name, run := range map[string]string{
+		"docker with an image": "executor: docker\n      image: " + image,
+		"ci-inline":            "executor: ci-inline",
+	} {
+		doc := "version: 1\nlanes:\n  a:\n    kind: originate\n    intake: [{github.search: \"label:x\", every: 5m}]\n" +
+			"    run:\n      runner: ynh\n      " + run + "\n      ynh: {harness: \"eyelock/ynh-lint@1.4\", focus: tidy}\n" +
+			"    when: {converged: open_pr}\n"
+		if _, err := policy.Load([]byte(doc)); err != nil {
+			t.Errorf("%s: an installed id with a focus: %v", name, err)
+		}
+	}
+}
+
+func TestLoadLeavesAnInstalledIdWithNoVersionToTheRun(t *testing.T) {
+	doc := `version: 1
+lanes:
+  a:
+    kind: originate
+    intake: [{github.search: "label:x", every: 5m}]
+    run:
+      runner: ynh
+      executor: process
+      ynh: {harness: "local/chain", focus: tidy}
+    when: {converged: open_pr}
+`
+	if _, err := policy.Load([]byte(doc)); err != nil {
+		t.Fatalf("an id with no version looks like a folder path and is the run's to judge: %v", err)
+	}
+}
