@@ -321,7 +321,7 @@ var hostEnvKeys = map[string]bool{
 	"XDG_CONFIG_HOME": true, "XDG_DATA_HOME": true, "XDG_STATE_HOME": true,
 	// YNH_HOME is the operator's ynh home, which an installed-id lane reads its harness from. A
 	// folder or pinned lane sets its own in the job's Env, which comes after and wins.
-	"YNH_HOME": true,
+	"YNH_HOME":    true,
 	"HTTPS_PROXY": true, "HTTP_PROXY": true, "NO_PROXY": true,
 	"https_proxy": true, "http_proxy": true, "no_proxy": true,
 }
