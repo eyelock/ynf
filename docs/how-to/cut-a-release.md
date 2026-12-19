@@ -13,7 +13,8 @@ changes land on `develop` through feature pull requests, and a release branch ca
 
 2. **Pin the tools the factory image pairs with.** `images/factory/versions.env` names the ynh and
    ynm releases the image is built from (ADR-009). Bump them to the releases this version is
-   tested with, and commit.
+   tested with, and commit. The GitHub release's notes end with a "Tested with" section naming
+   these two versions, written from this file by the release workflow.
 
 3. **Prove it.** All three must pass on the release branch:
 
@@ -25,7 +26,7 @@ changes land on `develop` through feature pull requests, and a release branch ca
    ```
 
 4. **Open a pull request from `release/vX.Y.Z` into `main`,** with the release notes as its
-   description, and merge it with **Create a merge commit** (not squash) once CI is green. GitHub
+   description (name the pinned ynh and ynm versions in them), and merge it with **Create a merge commit** (not squash) once CI is green. GitHub
    deletes the release branch when it merges.
 
 5. **Tag `vX.Y.Z` on `main` and push the tag.**
@@ -40,7 +41,8 @@ changes land on `develop` through feature pull requests, and a release branch ca
 
    - **check:** runs `make check` again on the tag;
    - **release:** GoReleaser builds ynf for macOS and Linux, signs the checksums with cosign
-     (keyless), attaches SBOMs, publishes the GitHub release, and pushes `Formula/ynf.rb` to
+     (keyless), attaches SBOMs, and publishes the GitHub release. It only renders `Formula/ynf.rb`
+     (`skip_upload`); the `formula-version-strip` step then strips its version line and commits it to
      `eyelock/homebrew-tap` with `RELEASE_TOKEN`;
    - **factory image:** builds `ghcr.io/eyelock/ynf-factory:X.Y.Z` and `:latest` for amd64 and
      arm64 from the pinned ynh and ynm releases, reading ynm's release with `RELEASE_TOKEN`.

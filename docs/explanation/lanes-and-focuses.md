@@ -27,6 +27,12 @@ run:
   focus: tidy          # what "tidy" means is the harness's business
 ```
 
+A focus is resolved from a harness ynf can read. In an image (docker with `run.image`, or `ci-inline`)
+the image's own ynh reads an installed harness such as `eyelock/ynh-lint@1.4`, so this lane works
+there. On the host (the `process` executor) ynf cannot read an installed id, so a lane that names one
+cannot carry a focus; use a folder in the repository or a pinned harness instead
+([lane reference](../reference/lanes.md)).
+
 ## Where they overlap, and the rule
 
 Two things can be set from both sides: budgets and sensors. `ynh agent run` accepts
