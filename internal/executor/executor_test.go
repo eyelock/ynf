@@ -376,3 +376,25 @@ func TestProcessKeepsSecretsOut(t *testing.T) {
 		t.Fatalf("the run lost an allowed or lane variable: %q", got)
 	}
 }
+
+// TestProcessKeepsYnhHome: a process run keeps the operator's YNH_HOME, so an installed-id lane
+// finds its harness there, and a job that sets its own YNH_HOME (a folder or pinned lane) wins.
+func TestProcessKeepsYnhHome(t *testing.T) {
+	t.Setenv("YNH_HOME", "/operator/ynh")
+	run := func(env map[string]string) string {
+		out, err := executor.Process{}.Run(context.Background(), executor.Job{
+			Argv: []string{"sh", "-c", `printf "%s" "$YNH_HOME"`}, Env: env,
+			Worktree: t.TempDir(), RunDir: t.TempDir(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out.Stdout)
+	}
+	if got := run(nil); got != "/operator/ynh" {
+		t.Fatalf("YNH_HOME = %q, want the operator's", got)
+	}
+	if got := run(map[string]string{"YNH_HOME": "/run/own"}); got != "/run/own" {
+		t.Fatalf("YNH_HOME = %q, want the run's own", got)
+	}
+}
