@@ -99,6 +99,10 @@ type RunRecord struct {
 	// HarnessPinURL is the same pin as ynh was given it, set only when it differs: a bare host and
 	// path (github.com/org/harness@v1) is cloned from https://github.com/org/harness.
 	HarnessPinURL string `json:"harness_pin_url,omitempty"`
+	// Accepted is what the run's `--trust` accepted in ynh's trust record, which is the run's own:
+	// the harness or include, the commit it was at when known, the digest of what it executes and
+	// how many commands that covered. Empty when nothing was accepted.
+	Accepted []runner.Acceptance `json:"accepted,omitempty"`
 	// Model and Usage are what the runner reports, for comparing outcomes and cost by model and
 	// effort (ADR-011). ynf's own store is the run history; memory holds only failure patterns.
 	Model string `json:"model,omitempty"`
@@ -478,6 +482,7 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 	var usedHarness, usedFocus string
 	var installed *runner.Installed // the harness installed into this run's own ynh home, if one was
 	viaPath := false                // the harness folder was passed to ynh by path, with no install
+	folderDir := ""                 // the harness folder a run used, whether by path or installed
 	finished := func(rec RunRecord) event.Event {
 		rec.RunID = runID
 		if installed != nil {
@@ -629,6 +634,7 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 				y.Cfg.Harness = harnessDir(wt, y.Cfg.Harness)
 				job.Env["YNH_HOME"] = filepath.Join(runDir, "ynh")
 				viaPath = true
+				folderDir = y.Cfg.Harness
 				r = y
 			case known && h.ID == "" && !inImage && e.InstallHarness != nil:
 				// A harness folder on the host, and a ynh that takes only an id: install the
@@ -639,6 +645,7 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 					return fail(runner.OperatorError, err)
 				}
 				installed = &inst
+				folderDir = harnessDir(wt, y.Cfg.Harness)
 				y.Cfg.Harness = inst.ID
 				job.Env["YNH_HOME"] = filepath.Join(runDir, "ynh")
 				r = y
@@ -739,6 +746,13 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 			rec.RunnerVersion = ynhHost.Version // the detected version, when the run did not report its own
 		}
 		rec.RunnerFeatures = ynhHost.Features
+	}
+	if rec.HarnessSHA == "" && folderDir != "" {
+		// A folder has no install record, so its commit is read from the repository it is in.
+		rec.HarnessSHA = runner.FolderCommit(s.ctx, folderDir)
+	}
+	if ynhHost.Trusts() && (viaPath || installed != nil) {
+		rec.Accepted = runner.ReadAcceptances(filepath.Join(runDir, "ynh"))
 	}
 	rec.Duration = e.Now().Sub(start).Round(time.Millisecond).String()
 	if changes, err := s.g.Changes(s.ctx, wt); err != nil {

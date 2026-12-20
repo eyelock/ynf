@@ -75,8 +75,20 @@ changelog:
   filters:
     exclude: ["^docs:", "^test:", "^ci:"]
 
+release:
+  # The pairing the release is tested with, from images/factory/versions.env (the release job
+  # exports it as YNH_VERSION and YNM_VERSION).
+  footer: |
+    ## Tested with
+
+    This ynf is tested with ynh {{ .Env.YNH_VERSION }} and ynm {{ .Env.YNM_VERSION }}, the
+    releases its factory image `ghcr.io/eyelock/ynf-factory:{{ .Version }}` is built from.
+
 brews:
-  - repository:
+  # The formula is rendered but not pushed: the release workflow strips the redundant version line
+  # and commits it to the tap (eyelock/actions formula-version-strip).
+  - skip_upload: true
+    repository:
       owner: eyelock
       name: homebrew-tap
       token: "{{ .Env.GITHUB_TOKEN }}"
@@ -85,7 +97,7 @@ brews:
     description: "Your named factory: the event-driven outer loop around agent runs"
     license: "MIT"
     test: |
-      system "#{bin}/ynf", "version"
+      system bin/"ynf", "version"
     install: |
       bin.install "ynf"
       libexec.install Dir["libexec/*"]

@@ -16,7 +16,7 @@ env:
   # The ynr release that `conformance` runs, without the leading v. The one place it is pinned.
   YNR_VERSION: 0.6.0
   # The ynh release the full-chain check runs, without the leading v.
-  YNH_VERSION: 0.18.0
+  YNH_VERSION: 0.18.2
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -46,7 +46,16 @@ jobs:
         with:
           go-version-file: go.mod
       - name: govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+        # The root module and every nested module under sandbox/ (test-harness code, scanned so a
+        # vulnerable dependency there is not missed either: ynf #272).
+        run: |
+          set -eu
+          root=$PWD
+          for mod in "$root" "$root"/sandbox/*/; do
+            [ -f "$mod/go.mod" ] || continue
+            echo "== govulncheck $mod"
+            (cd "$mod" && go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...)
+          done
 
   registry:
     # ynf's telemetry registry is an OpenTelemetry Weaver registry (ynr ADR-007): Weaver checks it.

@@ -2,7 +2,7 @@
 #   make help     this list
 #   make deps     check the prerequisites (Go, and golangci-lint at the version in
 #                 .golangci-lint-version, which CI reads too) and download the modules
-#   make check    format, vet, lint, tests with the race detector, and the coverage gate
+#   make check    format, vet, the sandbox/seed lint pin, lint, tests with the race detector, and the coverage gate
 #   make build    bin/ynf
 #   make install  bin/ynf and its linux builds into $(INSTALL_DIR) (~/.ynf/bin, as ynh and ynm
 #                 use ~/.ynh/bin and ~/.ynm/bin); put it on your PATH
@@ -39,7 +39,7 @@ YNM_SRC       ?=
 
 .PHONY: help deps docs check build install test cover lint vet fmt fmt-check conformance fullchain e2e calibrate clean factory-image
 
-check: fmt-check vet lint cover
+check: fmt-check vet seed-pin lint cover
 
 help:
 	@sed -n '2,/^$$/p' Makefile | sed -e 's/^# \{0,1\}//'
@@ -80,6 +80,9 @@ install: build
 
 test:
 	go test -race -count=1 ./...
+
+seed-pin:
+	@scripts/check-seed-pin.sh
 
 cover:
 	@scripts/coverage.sh $(COVERAGE)

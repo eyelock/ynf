@@ -43,13 +43,25 @@ jobs:
       # goreleaser's signs: and sboms: blocks shell out to these.
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56  # v0.24.4
+      - name: Name the paired ynh and ynm in the release notes
+        run: |
+          set -eu
+          . images/factory/versions.env
+          echo "YNH_VERSION=$YNH_VERSION" >> "$GITHUB_ENV"
+          echo "YNM_VERSION=$YNM_VERSION" >> "$GITHUB_ENV"
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de  # v7
         with:
           version: "~> v2"
           args: release --clean
         env:
-          # Writes the release here and the formula to eyelock/homebrew-tap.
+          # Writes the release here. The formula is rendered but not uploaded (skip_upload).
           GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+      # .goreleaser.yml sets skip_upload on brews, so the formula is only rendered into dist/. This
+      # strips its redundant version line and commits it to eyelock/homebrew-tap.
+      - uses: eyelock/actions/formula-version-strip@54dcca4959df3464cad3488e32cf8bd797321bc6  # formula-version-strip-v1.0.0
+        with:
+          formula: dist/homebrew/Formula/ynf.rb
+          tap-token: ${{ secrets.RELEASE_TOKEN }}
 
   factory-image:
     # ynf's factory image (ADR-009): ynh's image at the version images/factory/versions.env pairs,
