@@ -36,6 +36,9 @@ func setup(t *testing.T, environ ...string) (*telemetry.T, func() spooltest.Data
 	t.Helper()
 	dir := t.TempDir()
 	tel := telemetry.Setup(context.Background(), telemetry.Options{Version: "9.9.9", Environ: append([]string{"YNR_SPOOL=" + dir}, environ...)})
+	// Stop the exporters before t.TempDir removes dir (cleanups run last in, first out): a test that
+	// never calls finish would otherwise leave them writing, and the next flush recreates dir in TMPDIR.
+	t.Cleanup(func() { tel.Shutdown(context.Background()) })
 	return tel, func() spooltest.Data {
 		tel.Shutdown(context.Background())
 		return spooltest.Read(t, dir)
