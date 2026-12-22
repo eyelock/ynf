@@ -1,0 +1,139 @@
+package policy
+
+import (
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
+	"golang.org/x/text/language"
+	"golang.org/x/text/message"
+)
+
+// Problem is one thing wrong with a file, or one thing not checked, at a JSON Pointer path. An
+// empty path is the file as a whole.
+type Problem struct {
+	Path    string `json:"path"`
+	Message string `json:"message"`
+}
+
+// InvalidError is a file that breaks its schema or ynf's own rules for it: the message as a person
+// reads it, and the same problems one by one.
+type InvalidError struct {
+	msg      string
+	Problems []Problem
+}
+
+func (e *InvalidError) Error() string { return e.msg }
+
+// Pointer is the JSON Pointer (RFC 6901) for the keys from the document's root.
+func Pointer(keys ...string) string {
+	var b strings.Builder
+	for _, k := range keys {
+		b.WriteByte('/')
+		b.WriteString(strings.ReplaceAll(strings.ReplaceAll(k, "~", "~0"), "/", "~1"))
+	}
+	return b.String()
+}
+
+// schemaProblems turns a validator's tree of errors into one problem per setting at fault.
+func schemaProblems(err error) []Problem {
+	var ve *jsonschema.ValidationError
+	if !errors.As(err, &ve) {
+		return []Problem{{Message: err.Error()}}
+	}
+	out := walkProblems(ve, message.NewPrinter(language.English))
+	slices.SortStableFunc(out, func(a, b Problem) int { return strings.Compare(a.Path, b.Path) })
+	return slices.Compact(out)
+}
+
+func walkProblems(e *jsonschema.ValidationError, p *message.Printer) []Problem {
+	at := Pointer(e.InstanceLocation...)
+	child := func(name string) string { return at + Pointer(name) }
+	switch k := e.ErrorKind.(type) {
+	case *kind.Required:
+		var out []Problem
+		for _, m := range k.Missing {
+			out = append(out, Problem{child(m), "required, and missing"})
+		}
+		return out
+	case *kind.AdditionalProperties:
+		var out []Problem
+		for _, name := range k.Properties {
+			out = append(out, Problem{child(name), "not a known setting"})
+		}
+		return out
+	case *kind.FalseSchema:
+		return []Problem{{at, "not allowed here"}}
+	case *kind.PropertyNames:
+		return []Problem{{child(k.Property), "not a usable name"}}
+	case *kind.OneOf, *kind.AnyOf:
+		if len(e.Causes) > 0 {
+			return closest(e, p)
+		}
+	}
+	if len(e.Causes) == 0 {
+		return []Problem{{at, e.ErrorKind.LocalizedString(p)}}
+	}
+	var out []Problem
+	for _, c := range e.Causes {
+		out = append(out, walkProblems(c, p)...)
+	}
+	return out
+}
+
+// closest reports a value that matches none of the schema's alternatives. When every alternative
+// only asks for settings that are missing, it names them all; otherwise it reports the
+// alternative the value comes nearest to, rather than every complaint of every one.
+func closest(e *jsonschema.ValidationError, p *message.Printer) []Problem {
+	var needs []string
+	var best []Problem
+	bestScore := -1
+	for _, c := range e.Causes {
+		if names, ok := onlyMissing(c, len(e.InstanceLocation)); ok {
+			needs = append(needs, strings.Join(names, " and "))
+		}
+		got := walkProblems(c, p)
+		score := len(got)
+		if wrongType(c, len(e.InstanceLocation)) {
+			score += 1000
+		}
+		if bestScore < 0 || score < bestScore {
+			best, bestScore = got, score
+		}
+	}
+	if len(needs) == len(e.Causes) && len(needs) > 1 {
+		return []Problem{{Pointer(e.InstanceLocation...), "needs one of: " + strings.Join(needs, "; ")}}
+	}
+	return best
+}
+
+// onlyMissing is the names an alternative asks for when its only complaint is that the value at
+// depth lacks them.
+func onlyMissing(e *jsonschema.ValidationError, depth int) ([]string, bool) {
+	if k, ok := e.ErrorKind.(*kind.Required); ok && len(e.InstanceLocation) == depth {
+		names := make([]string, len(k.Missing))
+		for i, m := range k.Missing {
+			names[i] = strconv.Quote(m)
+		}
+		return names, true
+	}
+	if len(e.Causes) == 1 {
+		return onlyMissing(e.Causes[0], depth)
+	}
+	return nil, false
+}
+
+// wrongType reports an alternative that the value at depth is not even the kind of: another type,
+// or none of a list of words.
+func wrongType(e *jsonschema.ValidationError, depth int) bool {
+	switch e.ErrorKind.(type) {
+	case *kind.Type, *kind.Enum:
+		if len(e.InstanceLocation) == depth {
+			return true
+		}
+	}
+	return len(e.Causes) == 1 && wrongType(e.Causes[0], depth)
+}

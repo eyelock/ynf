@@ -31,7 +31,7 @@ func ValidateYAML(schemaJSON []byte, schemaURL string, doc []byte) error {
 		return err
 	}
 	if err := sch.Validate(inst); err != nil {
-		return fmt.Errorf("%s", strings.TrimSpace(err.Error()))
+		return &InvalidError{msg: strings.TrimSpace(err.Error()), Problems: schemaProblems(err)}
 	}
 	return nil
 }

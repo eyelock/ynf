@@ -5,6 +5,9 @@
 [ADR-006](../adr/006-decider-and-lane-policy.md); this page says what each key does and what is
 carried out today.
 
+`ynf lanes show --file <path>` shows a lanes file on this machine, with the source of every value
+that applies to each lane: see [Showing local files](cli.md#showing-local-files).
+
 ## A lane
 
 | Key | Meaning | Today |

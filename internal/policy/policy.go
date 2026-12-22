@@ -83,7 +83,7 @@ type Lane struct {
 }
 
 // On reports whether the lane is enabled.
-func (l Lane) On() bool { return l.Enabled == nil || *l.Enabled }
+func (l Lane) On() bool { return boolOr(l.Enabled, BuiltinEnabled) }
 
 // Intake is one source of work for a lane.
 type Intake struct {
@@ -184,7 +184,7 @@ type PR struct {
 }
 
 // IsDraft reports whether pull requests open as drafts (the default).
-func (p PR) IsDraft() bool { return p.Draft == nil || *p.Draft }
+func (p PR) IsDraft() bool { return boolOr(p.Draft, BuiltinDraft) }
 
 // Stop holds stop conditions (ADR-010).
 type Stop struct {
@@ -250,13 +250,13 @@ func (d Defaults) apply(l Lane) Lane {
 		l.Run.Executor = l.Executor
 	}
 	if l.Run.Executor == "" {
-		l.Run.Executor = "docker"
+		l.Run.Executor = BuiltinExecutor
 	}
 	if l.Attempts == 0 {
 		l.Attempts = d.Attempts
 	}
 	if l.Attempts == 0 {
-		l.Attempts = 3
+		l.Attempts = BuiltinAttempts
 	}
 	if l.Retention == "" {
 		l.Retention = d.Retention
@@ -311,6 +311,13 @@ func (d Defaults) apply(l Lane) Lane {
 	return l
 }
 
+func boolOr(b *bool, builtin bool) bool {
+	if b == nil {
+		return builtin
+	}
+	return *b
+}
+
 // Hash is the SHA-256 of the lane's normalised form, recorded with every decision (ADR-006).
 func (l Lane) Hash() string {
 	b, _ := json.Marshal(l) // maps marshal with sorted keys, so this is stable
@@ -363,10 +370,6 @@ func LabelValue(labels []string, prefix string) (string, bool) {
 	return "", false
 }
 
-// DefaultNoCIAfter is how long a proposed commit may report no check or status at all before the
-// item escalates, when a lane does not say.
-const DefaultNoCIAfter = 30 * time.Minute
-
 // NoCIWait is the lane's no_ci_after as a duration; zero means the reaction is off.
 func (l Lane) NoCIWait() time.Duration {
 	if l.NoCIAfter == "" {
@@ -378,9 +381,6 @@ func (l Lane) NoCIWait() time.Duration {
 	}
 	return d
 }
-
-// DefaultRetention is how long a lane keeps its step run folders when it does not say (ADR-010).
-const DefaultRetention = 90 * 24 * time.Hour
 
 // RetentionFor is the lane's retention as a duration: DefaultRetention when it is empty or cannot
 // be read.

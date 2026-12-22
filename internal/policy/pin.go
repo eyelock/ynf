@@ -225,11 +225,25 @@ func (f *File) Pins() map[string]Pin {
 
 // checkHarnesses refuses a lane whose harness looks like a pin and is not a usable one.
 func (f *File) checkHarnesses() error {
+	problems, errs := f.harnessProblems()
+	if len(errs) == 0 {
+		return nil
+	}
+	return &InvalidError{msg: errs[0].Error(), Problems: problems}
+}
+
+// harnessProblems is every lane's harness that cannot be used, and the same as errors.
+func (f *File) harnessProblems() (problems []Problem, errs []error) {
+	add := func(lane, key string, err error) {
+		errs = append(errs, err)
+		problems = append(problems, Problem{Pointer("lanes", lane, "run", "ynh", key), err.Error()})
+	}
 	for _, name := range f.Names() {
 		if y := f.Lanes[name].Run.Ynh; y != nil {
 			_, isPin, err := ParsePin(y.Harness)
 			if err != nil {
-				return fmt.Errorf("lane %s: run.ynh.%w", name, err)
+				add(name, "harness", fmt.Errorf("lane %s: run.ynh.%w", name, err))
+				continue
 			}
 			// An installed id carries a version (@) and is no pin. ynf never reads one on the
 			// host (the process executor), so it cannot resolve a focus there and the run
@@ -237,9 +251,9 @@ func (f *File) checkHarnesses() error {
 			// image's own ynh reads the id and its focus, so those lanes pass. An id with no
 			// version looks like a folder path, which only the run can tell apart.
 			if !isPin && y.Focus != "" && f.Lanes[name].Run.Executor == "process" && strings.Contains(y.Harness, "@") {
-				return fmt.Errorf("lane %s: focus %q: the harness %s cannot be read, so its focus cannot be resolved: use a folder in the repository or a pinned harness", name, y.Focus, y.Harness)
+				add(name, "focus", fmt.Errorf("lane %s: focus %q: the harness %s cannot be read, so its focus cannot be resolved: use a folder in the repository or a pinned harness", name, y.Focus, y.Harness))
 			}
 		}
 	}
-	return nil
+	return problems, errs
 }

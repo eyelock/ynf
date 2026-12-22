@@ -28,7 +28,7 @@ request. The host is the forge's own, so an issue on GitHub Enterprise Server is
 
 | Command | Does |
 |---|---|
-| `ynf version` | Prints the version. `ynf --version` prints the same. |
+| `ynf version` | Prints the version. `ynf --version` prints the same. With `--format json` it is `{"version": …, "features": […]}`: see [Features](#features). |
 | `ynf doctor` | Checks the config, the store, each repository's lanes (and any shadowed factory folder), each forge and tracker, and git, docker, ynh and ynm. ynh and ynm are optional. When memory writes are waiting for ynm it adds a `memory queue` line, `N memory writes queued since <time>`, as a warning, not a failure; nothing is said when the queue is empty. A `required checks <repository>` line for each enrolled repository says which checks its default branch requires, from branch protection and rulesets together; when neither can be read it says so, as a warning, not a failure, because every check then gates a pull request. The ynh line is the detection a lane with no `run.runner` uses. A `ynr` line, also optional, shows what `ynr info --format json` answered, and says plainly when `telemetry.collector` is on and `ynr` is not there: a factory job then runs on without a collector. With `telemetry.spool` set, a `telemetry` line says the root is usable. A `memory` line says whether memory is on and why: ynm is detected only when it is on `PATH` and a store is present (ADR-012), and with the binary but no store the line is a warning that says so. A `ci <repository>` line, a warning, appears for an enrolled repository whose default branch has no workflow files and no required checks: nothing will report on its pull requests, so no item reaches `in_review`. |
 | `ynf forges` | Each forge ynf works with, checked by reaching an enrolled repository on it. |
 | `ynf trackers` | Each tracker: every forge's issues, and each declared tracker, whose MCP server is started and checked for the tools it is configured to call. |
@@ -36,6 +36,9 @@ request. The host is the forge's own, so an issue on GitHub Enterprise Server is
 | `ynf harness [<repo>]...` | How each lane of each repository (default: every enrolled one) runs: its runner, executor and harness. A lane with no `run.runner` shows what it resolves to on this host, such as `ynh (detected 0.10.0)` or `command (ynh not found)`. A harness in a published image, or installed beside an inline ynf, is read and checked against its lane: budgets only tightened, sensors only scoped. Exits 30 if one can't be read or doesn't fit. |
 | `ynf lanes validate [--file <path>] [--repo <owner/name>]` | Validates a lanes file against the schema. Default `.agents/factory/lanes.yaml`. With `--repo` the file is a repository's own layer: it is laid over the configuration repository's lanes as ynf does and the merged result is validated, so a layer that is only overrides can be checked before it is pushed. Says which configuration commit it was merged over. With no configuration repository the file is the whole policy. Validation is offline except for a lane that pins its harness (`<repository>@<ref>`): for each, it reads the pin repository's refs with `git ls-remote` and refuses a ref that is not a full 40-character commit SHA (a tag, a short SHA or a branch), with the message `ynf harness` gives, which prints the full SHA the ref points to now. For a lane whose harness folder is in the current directory it also refuses a folder that includes another repository at anything but a full SHA. A repository it cannot reach is reported the same way, never passed; both exit 30. |
 | `ynf lanes show [--repo <owner/name>] [<lane>]` | The lanes ynf reads from a repository's default branch, with defaults applied, as YAML (`--format json` for JSON), and the source of each value when there is a configuration repository. Under `resolves`, what each lane with no `run.runner` runs as on this host. |
+| `ynf lanes show --file <path> [--base <path>] [<lane>]` | Shows a lanes file on this machine: what each lane sets, what applies to it, where each value comes from, and the file's problems. No config file, no token and no network. `--base` is a configuration repository's lanes file to lay it over. See [Showing local files](#showing-local-files). |
+| `ynf factory show --file <path>` | The same for a `factory.yaml`. |
+| `ynf schema lanes\|factory` | Prints the JSON schema this ynf checks a `lanes.yaml` or `factory.yaml` against. The output is the schema itself, whatever `--format` says. |
 | `ynf start <ref> [--repo <host/owner/name>] [--lane <name>] [--auto-approve edits\|all] [--detach]` | An instruction: take on this one ticket now (ADR-003). It reads the ticket, checks its repository is enrolled and reachable, that a lane takes it, and that the ticket has every label the lane's runs read (a `{label.<prefix>}` in its command or sensor scopes) (`--lane`, or the repository's only originate lane), and refuses with exit 33 before creating anything if any check fails. It then steps the item until it waits on something outside ynf (CI, a review, a person) and prints its state and pull request. Run from a terminal it is attended: the uncontained `process` executor is allowed, and only `--auto-approve` here switches off the agent's approval prompts on this machine (a lane's `auto_approve` applies only inside containment, ADR-007). `--detach` only records it, for a running `ynf serve` to step. A GitHub issue's code goes to its own repository; give `--repo` for any other ticket. |
 | `ynf start --prompt <text> [--label <prefix:value>]... --repo <owner/name> [--lane <name>] [--auto-approve edits\|all] [--detach]` | The same, for work with no ticket: the prompt is the task, the branch is `ynf/adhoc-<id>`, and the draft pull request carries the conversation. `--label` gives the work the labels a ticket would have, for a lane whose runs read them (`{label.pkg}`). |
 | `ynf sweep [--until-settled] [--timeout 20m] [--interval 15s] [--lane <name>]...` | Runs every lane's searches, then steps every due item. With `--until-settled`, repeats until every item is settled or the timeout passes. A lane whose search finds nothing says so in one log line, `lane <name>: no matching items (GitHub search can lag a newly added label by a minute)`, once until it finds something again; a paused or switched-off lane says nothing. The exit code is unchanged. `handle` on a `schedule` or `workflow_dispatch` event does the same. |
@@ -56,6 +59,66 @@ request. The host is the forge's own, so an issue on GitHub Enterprise Server is
 | `ynf telemetry registry [--format json]` | Prints the OpenTelemetry names ynf emits under the `ynf.` prefix, and the standard ones it uses, as the registry embedded in the binary (an OpenTelemetry Weaver registry, in `telemetry/registry`). `json` gives the whole registry: its tool name and version, the pinned semantic-conventions release, every attribute, span, event and metric, and the cardinality limit of each metric attribute. `--format` may come before or after `telemetry`. |
 | `ynf replay <item> [--policy <file>]` | Recomputes every recorded decision from the facts recorded with it, under the recorded lane or the same-named lane in `<file>`, and says which differ. It does not probe GitHub or the tracker again: a replay needs no token and gives the same answer tomorrow. (Live decisions do read fresh facts; the facts they read are then recorded.) A `<file>` that is invalid alone is taken as the item's repository's own layer and merged over the configuration repository's lanes, as `lanes validate --repo` does. |
 
+## Showing local files
+
+`lanes show --file` and `factory show --file` read only the files they are given. `--format` may
+come before or after the command. The exit code is `0` whenever the file is YAML, even when it has
+problems, so that a broken file can still be seen and mended.
+
+`lanes show --file` prints:
+
+| Field | Meaning |
+|---|---|
+| `file`, `base` | The paths as given. |
+| `fingerprint` | `sha256:` and the hash of the bytes of `--file`. It does not cover `--base`: a change to the base file leaves it the same. |
+| `complete` | `true` when the file, laid over `--base` when given, has no problem. A file that only overrides a configuration repository's lanes is not complete alone. |
+| `defaults` | The file's own `defaults` block, as written. Left out when there is none. |
+| `lanes` | Every lane either file declares, or the one asked for, by name. |
+| `problems` | `{path, message}` for each thing the schema or ynf's harness rules refuse. |
+| `not_checked` | `{path, message}` for what these files alone cannot say: the configuration repository's lanes when `--base` is not given, and what a lane's harness holds. |
+
+Each lane has:
+
+| Field | Meaning |
+|---|---|
+| `in_file`, `in_base` | Which files declare it. `in_base` is left out when false. |
+| `set` | Exactly what `--file` says for the lane, settings ynf does not know included. `{}` for a lane only the base declares. |
+| `effective` | The lane with the base file, both `defaults` blocks and ynf's built-in values applied. For a lane with problems, it is what the same rules give from what is there. Left out for a lane that is not a mapping. |
+| `sources` | Where each leaf of `effective` came from, keyed by JSON Pointer within the lane. A list is one leaf, and so is an empty mapping. |
+| `notes` | Things a value alone does not say. |
+
+| Source | The value is from |
+|---|---|
+| `lane` | the lane in `--file` |
+| `defaults` | the `defaults` block of `--file` |
+| `config-lane` | the lane in `--base` |
+| `config-defaults` | the `defaults` block of `--base` |
+| `builtin` | ynf itself |
+
+The two files are merged before `defaults` apply, so a lane in the base file beats the defaults of
+`--file`. The built-in values are `enabled: true`, `run.executor: docker`, `attempts: 3`,
+`retention: 90d`, `no_ci_after: 30m`, `run.egress.allow: []`, `stop.min_sample: 20` and
+`pr.draft: true`.
+
+A lane with a `run.ynh` block and no `run.ynh.vendor` has no vendor in `effective`: ynf sets none
+and leaves the choice to ynh. Network access assumes `claude`, so a lane whose agent is another
+vendor needs its API host in `run.egress.allow`; the lane's `notes` say so.
+
+`factory show --file` prints `file`, `fingerprint`, `complete`, `set`, `effective`, `sources`,
+`problems` and `not_checked`. A `factory.yaml` inherits nothing and ynf adds nothing to it, so
+`effective` is `set`, and every source is `file`.
+
+## Features
+
+`ynf --format json version` lists in `features` what this ynf can do that an earlier one could not,
+for a client to check before it calls. Entries are only added. An older ynf has no `features`.
+
+| Feature | Means |
+|---|---|
+| `lanes-show-file` | `lanes show --file` |
+| `factory-show-file` | `factory show --file` |
+| `schema` | `schema lanes` and `schema factory` |
+
 ## What the log shows
 
 Every decision (`decided`: item, event, state, reason), every run (`run started`: lane, runner, executor, image, attempt; `run in progress` every 30 seconds: elapsed, turns and the latest event from the runner's trajectory; `run finished`: outcome, exit, duration, files changed, hosts denied) and every forge action (`action`: what, ok, detail). A long agent run is never silent.
@@ -73,6 +136,17 @@ Every decision (`decided`: item, event, state, reason), every run (`run started`
 | `33` | `start` refused the item before creating anything: the reference does not resolve or cannot be read, the repository is not enrolled or reachable, or no lane takes it. |
 
 With `--format json`, an error is `{"error": {"code": <exit code>, "message": "..."}}` on stdout.
+An error that ynf can name also has a `reason`, which does not change between versions, and may
+have `problems`, a list of `{"path": …, "message": …}` in which `path` is a
+[JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) into the file (empty for the file as a
+whole):
+
+| `reason` | Means | Exit code |
+|---|---|---|
+| `unreadable` | A file named by `--file` or `--base` cannot be read. | `30` |
+| `not_yaml` | A file named by `--file` or `--base` is not YAML. | `30` |
+| `no_such_lane` | Neither file has the lane asked for. `problems` are the file's own, which may be why. | `30` |
+| `invalid` | A file breaks its schema, or names a harness ynf cannot use. `problems` says where. | `30` |
 
 ## Environment
 

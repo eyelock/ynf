@@ -260,8 +260,19 @@ func (a *app) lanesCmd(ctx context.Context, args []string) error {
 	case "show":
 		fs := a.flags("lanes show")
 		repo := fs.String("repo", "", "")
-		if err := fs.Parse(args[1:]); err != nil {
-			return withCode(ExitUsage, err)
+		file := fs.String("file", "", "")
+		base := fs.String("base", "", "")
+		rest, err := a.parseAnywhere(fs, args[1:])
+		if err != nil {
+			return err
+		}
+		given := map[string]bool{}
+		fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+		if given["file"] || given["base"] {
+			if *file == "" || given["base"] && *base == "" || given["repo"] {
+				return withCode(ExitUsage, errors.New("lanes show --file <path> [--base <path>] [lane]: local files, without --repo"))
+			}
+			return a.lanesShowFile(*file, *base, rest)
 		}
 		e, err := a.engine()
 		if err != nil {
@@ -277,7 +288,11 @@ func (a *app) lanesCmd(ctx context.Context, args []string) error {
 			return withCode(ExitPolicy, err)
 		}
 		lanes := rp.File.Lanes
-		if name := fs.Arg(0); name != "" {
+		var name string
+		if len(rest) > 0 {
+			name = rest[0]
+		}
+		if name != "" {
 			l, ok := lanes[name]
 			if !ok {
 				return withCode(ExitPolicy, fmt.Errorf("%s has no lane %q", *repo, name))
