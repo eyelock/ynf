@@ -247,6 +247,11 @@ func (f tracedForge) Head(ctx context.Context, repo, branch string) (sha string,
 	return
 }
 
+func (f tracedForge) Commit(ctx context.Context, repo, ref string) (sha string, err error) {
+	err = f.call(ctx, "commit", func(ctx context.Context) error { sha, err = f.Forge.Commit(ctx, repo, ref); return err })
+	return
+}
+
 func (f tracedForge) File(ctx context.Context, repo, ref, path string) (b []byte, err error) {
 	err = f.call(ctx, "file", func(ctx context.Context) error { b, err = f.Forge.File(ctx, repo, ref, path); return err })
 	return

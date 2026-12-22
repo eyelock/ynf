@@ -70,7 +70,11 @@ func (a *app) doctor(ctx context.Context) error {
 			add("store", true, a.cfg.Store)
 			enrolled, err := a.eng.Enrolled(ctx)
 			if fp, ferr := a.eng.Factory(ctx); ferr == nil && fp != nil {
-				add("factory", true, fmt.Sprintf("%s at %.7s (%s)", fp.Repo, fp.SHA, fp.Dir))
+				from := ""
+				if fp.Ref != "" {
+					from = ", from " + fp.Ref + " and not the default branch"
+				}
+				add("factory", true, fmt.Sprintf("%s at %.7s%s (%s)", fp.Repo, fp.SHA, from, fp.Dir))
 			}
 			if err != nil {
 				add("repos", false, err.Error())
@@ -742,11 +746,14 @@ func replayPolicy(ctx context.Context, e *engine.Engine, k string, doc []byte) (
 }
 
 // configLayer says where the configuration repository's lanes came from; path only when the
-// factory is not at the repository's root.
+// factory is not at the repository's root, and ref only when it is not from the default branch.
 func configLayer(fp *engine.FactoryPolicy) map[string]string {
 	m := map[string]string{"repo": fp.Repo, "sha": fp.SHA}
 	if fp.Path != "" {
 		m["path"] = fp.Path
+	}
+	if fp.Ref != "" {
+		m["ref"] = fp.Ref
 	}
 	return m
 }

@@ -792,6 +792,38 @@ func TestAFactoryAtAPath(t *testing.T) {
 	}
 }
 
+// TestAFactoryAtARef: factory.ref names what to read the factory at, and doctor and lanes show say
+// that it is not the default branch.
+func TestAFactoryAtARef(t *testing.T) {
+	e := setup(t)
+	apiHook = func(w http.ResponseWriter, path string) bool {
+		if path != "/repos/o/r/commits/feat/x" {
+			return false
+		}
+		_, _ = w.Write([]byte("decade0"))
+		return true
+	}
+	t.Cleanup(func() { apiHook = nil })
+	write := func(ref string) {
+		if err := os.WriteFile(e.cfg, []byte("version: 1\nfactory: {repo: o/r, ref: "+ref+"}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("feat/x")
+	if _, out, _ := e.run("doctor"); !strings.Contains(out, "o/r at decade0, from feat/x and not the default branch (.agents/factory)") {
+		t.Fatalf("doctor: %s", out)
+	}
+	if code, out, stderr := e.run("--format", "json", "lanes", "show", "fmt"); code != 0 || !strings.Contains(out, `"ref": "feat/x"`) {
+		t.Fatalf("lanes show: %d %s %s", code, out, stderr)
+	}
+	for _, bad := range []string{"../x", "a/../b", "-x", `"a b"`, `""`} {
+		write(bad)
+		if code, _, _ := e.run("lanes", "show"); code != cli.ExitPolicy {
+			t.Errorf("ref %s: exit %d", bad, code)
+		}
+	}
+}
+
 // TestLanesValidateRepo: a repository's lanes.yaml is checked merged over the configuration
 // repository's, as ynf reads it, so a layer that fails alone can be valid, and one that is wrong
 // merged is still refused. Without --repo the file stands alone, as it always did.

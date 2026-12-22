@@ -391,6 +391,20 @@ func (g *GitHub) Head(ctx context.Context, repo, branch string) (string, error) 
 	return b.GetCommit().GetSHA(), nil
 }
 
+// Commit implements Forge.
+func (g *GitHub) Commit(ctx context.Context, repo, ref string) (string, error) {
+	o, r := split(repo)
+	sha, resp, err := g.c.Repositories.GetCommitSHA1(ctx, o, r, ref, "")
+	if err != nil {
+		// GitHub answers 422, not 404, for a ref that names no commit.
+		if resp != nil && resp.StatusCode == http.StatusUnprocessableEntity {
+			return "", ErrNotFound
+		}
+		return "", notFound(err)
+	}
+	return sha, nil
+}
+
 // DefaultBranch implements Forge.
 func (g *GitHub) DefaultBranch(ctx context.Context, repo string) (string, error) {
 	o, r := split(repo)

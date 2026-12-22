@@ -251,9 +251,23 @@ func (f *fakeForge) DefaultBranch(context.Context, string) (string, error) { ret
 
 func (f *fakeForge) Head(context.Context, string, string) (string, error) { return "c0ffee", nil }
 
-func (f *fakeForge) File(_ context.Context, repo, _, path string) ([]byte, error) {
+// Commit knows the branch next, which holds the files set under "next:", and nothing else but main.
+func (f *fakeForge) Commit(_ context.Context, _, ref string) (string, error) {
+	switch ref {
+	case "main":
+		return "c0ffee", nil
+	case "next":
+		return "decade", nil
+	}
+	return "", forge.ErrNotFound
+}
+
+func (f *fakeForge) File(_ context.Context, repo, sha, path string) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if b, ok := f.files["next:"+repo+":"+path]; ok && sha == "decade" {
+		return b, nil
+	}
 	if b, ok := f.files[repo+":"+path]; ok {
 		if b == nil {
 			return nil, forge.ErrNotFound
@@ -2033,6 +2047,54 @@ lanes:
 	missing.f.setFile("example-org/factories", ".agents/factory/factory.yaml", []byte("version: 1\nrepos: [o/r]\n"))
 	if _, err := missing.e.Enrolled(ctx); err == nil || !strings.Contains(err.Error(), "under factories/none") {
 		t.Fatalf("a folder with no factory: %v", err)
+	}
+}
+
+// TestAFactoryAtARef: the configuration repository is read at the ref, and only it; a decision
+// records the ref, unless it is the default branch, and one that names nothing is an error.
+func TestAFactoryAtARef(t *testing.T) {
+	ctx := context.Background()
+	at := func(ref string) *harness {
+		h := newHarness(t)
+		h.e.Repos = nil
+		h.e.ConfigRepo, h.e.ConfigRef = "example-org/factory", ref
+		for prefix, lane := range map[string]string{"": "merged", "next:": "proposed"} {
+			h.f.setFile(prefix+"example-org/factory", ".agents/factory/factory.yaml", []byte("version: 1\nrepos: [o/r]\n"))
+			h.f.setFile(prefix+"example-org/factory", ".agents/factory/lanes.yaml", []byte(`version: 1
+lanes:
+  `+lane+`:
+    kind: originate
+    intake: [{github.search: "label:ynf:x", every: 5m}]
+    run: {runner: command, command: {argv: ["true"]}}
+    when: {converged: open_pr}
+`))
+		}
+		return h
+	}
+	for _, c := range []struct{ ref, sha, lane, recorded string }{
+		{"", "c0ffee", "merged", ""},
+		{"main", "c0ffee", "merged", ""},
+		{"next", "decade", "proposed", "next"},
+	} {
+		h := at(c.ref)
+		rp, err := h.e.Policy(ctx, "o/r")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := rp.File.Lanes[c.lane]; !ok || rp.Config.SHA != c.sha || rp.Config.Ref != c.recorded || rp.SHA != "c0ffee" {
+			t.Fatalf("ref %q: lanes %v, config %s from %q, repository %s", c.ref, rp.File.Names(), rp.Config.SHA, rp.Config.Ref, rp.SHA)
+		}
+		h.f.labels[1] = []string{"ynf:agent"}
+		if _, err := h.e.Start(ctx, engine.StartRequest{Ref: tracker.Ref{Host: "github.com", Key: "o/r#1"}, Lane: "agent"}); err != nil {
+			t.Fatal(err)
+		}
+		entries, _ := h.e.Store.Log(ctx, "item/github.com/o/r/issues/1")
+		if got := strings.Contains(string(entries[0].Body), `"config_sha":"decade","config_ref":"next"`); got != (c.recorded != "") {
+			t.Fatalf("ref %q: the record is %s", c.ref, entries[0].Body)
+		}
+	}
+	if _, err := at("gone").e.Enrolled(ctx); !errors.Is(err, forge.ErrNotFound) || !strings.Contains(err.Error(), "the ref gone") {
+		t.Fatalf("a ref that names nothing: %v", err)
 	}
 }
 

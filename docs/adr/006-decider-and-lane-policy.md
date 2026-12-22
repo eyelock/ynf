@@ -165,8 +165,9 @@ asks for.
 
 **Every decision records the policy hash**, the SHA-256 of the effective lane's normalised YAML,
 plus both source commits, just as ynh records `harness.sha`. A step's log entry is
-`{event, facts, policy: {hash, config_sha, config_path, repo_sha}, decision}`, where `config_path`
-is there only for a factory in a folder.
+`{event, facts, policy: {hash, config_sha, config_path, config_ref, repo_sha}, decision}`, where
+`config_path` is there only for a factory in a folder, and `config_ref` only for one an instance reads
+at a branch, tag or commit other than the default branch.
 
 **The vendor relay is a lane's setting, in its `ynh` block.** `telemetry_relay: true` sets
 `YNH_TELEMETRY_RELAY=1` for the lane's runs, so `ynh agent run` starts `ynr relay` beside the

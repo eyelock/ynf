@@ -30,6 +30,8 @@ type Config struct {
 		Repo string `yaml:"repo"`
 		// Path is the folder in Repo that holds the factory; empty is its root.
 		Path string `yaml:"path"`
+		// Ref is the branch, tag or commit to read it at; empty is the default branch.
+		Ref string `yaml:"ref"`
 	} `yaml:"factory"`
 	Store   string `yaml:"store"`
 	WorkDir string `yaml:"work_dir"`

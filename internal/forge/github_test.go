@@ -81,6 +81,11 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(b, &f.opened)
 		w.WriteHeader(http.StatusCreated)
 		reply(map[string]any{"number": 8})
+	case p == "/repos/o/r/commits/feat/x" && r.Header.Get("Accept") == "application/vnd.github.v3.sha":
+		_, _ = io.WriteString(w, "decade")
+	case p == "/repos/o/r/commits/gone":
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		reply(map[string]string{"message": "No commit found for SHA: gone"})
 	case p == "/repos/o/r/branches/main":
 		reply(map[string]any{"name": "main", "commit": map[string]any{"sha": "c0ffee"}})
 	case p == "/repos/o/r/issues/1/labels" && r.Method == http.MethodPost:
@@ -344,6 +349,18 @@ func TestHead(t *testing.T) {
 	}
 	if _, err := g.Head(context.Background(), "o/r", "gone"); !errors.Is(err, forge.ErrNotFound) {
 		t.Fatalf("a missing branch: %v", err)
+	}
+}
+
+func TestCommit(t *testing.T) {
+	srv := httptest.NewServer(&fakeGitHub{t: t})
+	defer srv.Close()
+	g, _ := forge.NewGitHub("tok", srv.URL)
+	if sha, err := g.Commit(context.Background(), "o/r", "feat/x"); err != nil || sha != "decade" {
+		t.Fatalf("%q %v", sha, err)
+	}
+	if _, err := g.Commit(context.Background(), "o/r", "gone"); !errors.Is(err, forge.ErrNotFound) {
+		t.Fatalf("a ref that names no commit: %v", err)
 	}
 }
 

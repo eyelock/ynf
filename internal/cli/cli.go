@@ -388,6 +388,7 @@ func (a *app) engine() (*engine.Engine, error) {
 		Repos:             c.Repos,
 		ConfigRepo:        configRepo(c),
 		ConfigPath:        configPath(c),
+		ConfigRef:         configRef(c),
 		Lanes:             a.lanes,
 		WorkDir:           c.WorkPath(),
 		Owner:             c.Owner,
@@ -434,6 +435,14 @@ func configPath(c *config.Config) string {
 		return ""
 	}
 	return c.Factory.Path
+}
+
+// configRef is the branch, tag or commit the factory is read at; empty is the default branch.
+func configRef(c *config.Config) string {
+	if c.Factory == nil {
+		return ""
+	}
+	return c.Factory.Ref
 }
 
 // forgeWorkspace is the git workspace for the forge at host: it clones and pushes to that host,
