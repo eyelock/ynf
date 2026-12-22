@@ -42,6 +42,8 @@ type Defaults struct {
 	Stop      *Stop   `yaml:"stop" json:"stop,omitempty"`
 	PR        *PR     `yaml:"pr" json:"pr,omitempty"`
 	Labels    *Labels `yaml:"labels" json:"labels,omitempty"`
+	// Ynh reaches only the lanes that may run on the ynh runner.
+	Ynh *YnhDefaults `yaml:"ynh" json:"ynh,omitempty"`
 }
 
 // Labels are what ynf writes on the ticket as the item enters a state (ADR-003, ADR-006).
@@ -85,6 +87,25 @@ type Lane struct {
 // On reports whether the lane is enabled.
 func (l Lane) On() bool { return boolOr(l.Enabled, BuiltinEnabled) }
 
+// OnYnh reports whether the lane may run on the ynh runner: it has a ynh block and does not name
+// the command runner.
+func (l Lane) OnYnh() bool { return l.Run.Ynh != nil && l.Run.Runner != "command" }
+
+// RunEnv names the variables a run of the lane is given from ynf's environment: run.env, and on
+// the ynh runner the keys run.ynh.vendors lists for the lane's vendor. Keys listed for another
+// vendor are not among them.
+func (r Run) RunEnv(onYnh bool) []string {
+	out := slices.Clone(r.Env)
+	if onYnh && r.Ynh != nil {
+		for _, name := range r.Ynh.Vendors[r.Ynh.Vendor].Env {
+			if !slices.Contains(out, name) {
+				out = append(out, name)
+			}
+		}
+	}
+	return out
+}
+
 // Intake is one source of work for a lane.
 type Intake struct {
 	GitHubSearch string `yaml:"github.search" json:"github.search,omitempty"`
@@ -125,14 +146,32 @@ type Egress struct {
 	Allow []string `yaml:"allow" json:"allow"`
 }
 
+// YnhDefaults are the ynh runner settings a defaults block may give every lane on that runner.
+type YnhDefaults struct {
+	Vendor string `yaml:"vendor" json:"vendor,omitempty"`
+	Model  string `yaml:"model" json:"model,omitempty"`
+	Effort string `yaml:"effort" json:"effort,omitempty"`
+}
+
+// VendorKeys is one vendor a ticket may use: the names of the variables its runs need.
+type VendorKeys struct {
+	Env []string `yaml:"env" json:"env,omitempty"`
+}
+
+// ModelWords are the model names ynh resolves to each vendor's own model (ynh 0.19.0 or later).
+var ModelWords = []string{"fast", "balanced", "deep"}
+
 // Ynh is the ynh runner's settings.
 type Ynh struct {
 	Harness string `yaml:"harness" json:"harness"`
 	Vendor  string `yaml:"vendor" json:"vendor,omitempty"`
-	Base    string `yaml:"base" json:"base,omitempty"`
-	Focus   string `yaml:"focus" json:"focus,omitempty"`
-	Profile string `yaml:"profile" json:"profile,omitempty"`
-	Sandbox string `yaml:"sandbox" json:"sandbox,omitempty"`
+	// Vendors are the vendors a ticket may use and the variables each needs. A run is given those
+	// of its own vendor only. With none, the lane's one vendor gets run.env alone.
+	Vendors map[string]VendorKeys `yaml:"vendors" json:"vendors,omitempty"`
+	Base    string                `yaml:"base" json:"base,omitempty"`
+	Focus   string                `yaml:"focus" json:"focus,omitempty"`
+	Profile string                `yaml:"profile" json:"profile,omitempty"`
+	Sandbox string                `yaml:"sandbox" json:"sandbox,omitempty"`
 	// Model is ynh's --model: the model the agent runs on, as the vendor names it. Empty is the
 	// vendor's default. The schema limits it to a plain name, so it never reaches argv as a flag.
 	Model string `yaml:"model" json:"model,omitempty"`
@@ -236,7 +275,7 @@ func Load(doc []byte) (*File, error) {
 		l.Name = name
 		f.Lanes[name] = f.Defaults.apply(l)
 	}
-	if err := f.checkHarnesses(); err != nil {
+	if err := f.check(); err != nil {
 		return nil, err
 	}
 	return &f, nil
@@ -284,6 +323,19 @@ func (d Defaults) apply(l Lane) Lane {
 	}
 	if l.Run.Egress == nil {
 		l.Run.Egress = &Egress{}
+	}
+	if d.Ynh != nil && l.OnYnh() {
+		y := *l.Run.Ynh
+		if y.Vendor == "" {
+			y.Vendor = d.Ynh.Vendor
+		}
+		if y.Model == "" {
+			y.Model = d.Ynh.Model
+		}
+		if y.Effort == "" {
+			y.Effort = d.Ynh.Effort
+		}
+		l.Run.Ynh = &y
 	}
 	if d.Stop != nil && l.Stop == (Stop{}) {
 		l.Stop = *d.Stop

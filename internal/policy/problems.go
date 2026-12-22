@@ -16,6 +16,7 @@ import (
 // stable code, a JSON Pointer path and a message for a person. An empty path is the file as a
 // whole. A client matches Code, never Message, which may change or be translated.
 type Problem struct {
+	// Code is stable and documented: match on it, never on Message.
 	Code    string `json:"code"`
 	Path    string `json:"path"`
 	Message string `json:"message"`
@@ -37,6 +38,11 @@ const (
 	CodeNeedsOneOf        = "needs_one_of"
 	CodeBadPin            = "bad_pin"
 	CodeUnresolvableFocus = "unresolvable_focus"
+	// CodeVendorUnnamed is a lane with run.ynh.vendors and no vendor of its own, neither on the
+	// lane nor in defaults.ynh.
+	CodeVendorUnnamed = "vendor_unnamed"
+	// CodeVendorUnlisted is a lane whose own vendor is not in its run.ynh.vendors.
+	CodeVendorUnlisted    = "vendor_unlisted"
 	CodeNotAMapping       = "not_a_mapping"
 	CodeBaseNotAMapping   = "base_not_a_mapping"
 	CodeMultiDocument     = "multiple_documents"
@@ -77,6 +83,7 @@ const (
 var Codes = []string{
 	CodeMissing, CodeUnknownKey, CodeWrongType, CodeWrongValue, CodeBadFormat, CodeOutOfRange, CodeTooFew,
 	CodeDuplicate, CodeNotAllowed, CodeBadName, CodeNeedsOneOf, CodeBadPin, CodeUnresolvableFocus,
+	CodeVendorUnnamed, CodeVendorUnlisted,
 	CodeNotAMapping, CodeBaseNotAMapping, CodeMultiDocument, CodeBaseMultiDocument, CodeNotYAML, CodeInvalid,
 	CodeBaseNotGiven, CodePinnedRefNotRead, CodeHarnessNotRead, CodeServicesNotContacted,
 	CodeVendorNotSet, CodeRunnerNotSet, CodeUsesAnchors, CodeIncompleteLane,

@@ -135,6 +135,8 @@ never on `message`, which is English for a person and may change. `path` is a
 | `needs_one_of` | lacks one of several settings, any of which would do. |
 | `bad_pin` | is a harness that looks pinned from a repository and is not usable as a pin. |
 | `unresolvable_focus` | is a focus of a harness ynf cannot read. |
+| `vendor_unnamed` | is the vendor of a lane with `run.ynh.vendors` that names none, on the lane or in `defaults.ynh`. |
+| `vendor_unlisted` | is a vendor that is not in the lane's `run.ynh.vendors`. |
 | `not_a_mapping` | `--file` is not a mapping, so it cannot be laid over `--base`. |
 | `base_not_a_mapping` | `--base` is not a mapping, so nothing can be laid over it. |
 | `multiple_documents` | the file holds more than one YAML document. ynf reads only the first, and cannot edit the file. |

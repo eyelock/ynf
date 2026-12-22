@@ -677,6 +677,124 @@ echo '{"exit_code":0,"reason":"converged","session_id":"S-ynh-7","backend":"clau
 	return calls
 }
 
+// envYnh is a ynh that records its arguments and the keys it was given.
+func envYnh(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	calls := filepath.Join(dir, "calls")
+	script := `#!/bin/sh
+echo "$*" >> "` + calls + `"
+env | grep -E '_(KEY|TOKEN)=' >> "` + calls + `"
+gofmt -w ./internal/format
+echo '{"exit_code":0,"reason":"converged","session_id":"S-1","backend":"codex","model":"m"}'
+`
+	if err := os.WriteFile(filepath.Join(dir, "ynh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return calls
+}
+
+// withVendors makes the agentic lane one whose vendor comes from defaults.ynh and whose vendors
+// list holds a key for each of claude and codex.
+func withVendors(h *harness, model string) {
+	lanes := strings.Replace(lanesYAML, "  executor: process\n", "  executor: process\n  ynh: {vendor: codex, model: "+model+", effort: low}\n", 1)
+	h.f.lanes = strings.Replace(lanes, `      env: [ANTHROPIC_API_KEY]
+      ynh: {harness: ".", focus: tidy}`, `      env: [GH_READ_TOKEN]
+      ynh:
+        harness: "."
+        focus: tidy
+        vendors:
+          claude: {env: [ANTHROPIC_API_KEY]}
+          codex: {env: [OPENAI_API_KEY]}`, 1)
+	h.e.Getenv = func(k string) string {
+		return map[string]string{"ANTHROPIC_API_KEY": "a", "OPENAI_API_KEY": "o", "GH_READ_TOKEN": "g"}[k]
+	}
+}
+
+// TestARunGetsItsVendorsKeysAndNoOtherListedKey: run.env reaches every run, and of the keys in
+// run.ynh.vendors only those of the lane's vendor, here the one defaults.ynh names.
+func TestARunGetsItsVendorsKeysAndNoOtherListedKey(t *testing.T) {
+	h := newHarness(t)
+	calls := envYnh(t)
+	withVendors(h, "gpt-x")
+	src := filepath.Join(t.TempDir(), "src")
+	git(t, "", "clone", "-q", h.remote, src)
+	manifest := strings.Replace(seedManifest, `"ANTHROPIC_API_KEY"`, `"ANTHROPIC_API_KEY","OPENAI_API_KEY","GH_READ_TOKEN"`, 1)
+	if manifest == seedManifest {
+		t.Fatal("the seed manifest does not list the key")
+	}
+	if err := os.WriteFile(filepath.Join(src, ".agents/harness/plugin.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, src, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-am", "pass both keys")
+	git(t, src, "push", "-q", "origin", "main")
+	h.f.labels[1] = []string{"ynf:agentic"}
+	if err := h.e.Sweep(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if it := h.item(t, 1); it.State != item.Proposed {
+		t.Fatalf("%s %s %+v", it.State, it.Reason, it.LastRun)
+	}
+	b, _ := os.ReadFile(calls)
+	got := string(b)
+	for _, want := range []string{"--backend codex", "--model gpt-x", "--effort low", "OPENAI_API_KEY=o", "GH_READ_TOKEN=g"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "ANTHROPIC_API_KEY=") {
+		t.Errorf("the other vendor's key reached the run:\n%s", got)
+	}
+}
+
+// TestModelWordsNeedYnh019: fast, balanced and deep are refused before the run on an older ynh.
+func TestModelWordsNeedYnh019(t *testing.T) {
+	for _, c := range []struct {
+		model, caps string
+		refused     bool
+	}{{"balanced", "0.11.0", true}, {"deep", "0.14.0", true}, {"fast", "0.15.0", false}, {"gpt-x", "0.11.0", false}} {
+		h := newHarness(t)
+		calls := envYnh(t)
+		withVendors(h, c.model)
+		h.e.HostCapabilities = func(context.Context) (string, error) { return c.caps, nil }
+		h.f.labels[1] = []string{"ynf:agentic"}
+		if err := h.e.Sweep(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		it := h.item(t, 1)
+		b, _ := os.ReadFile(calls)
+		refused := it.LastRun != nil && strings.Contains(it.LastRun.Detail, "needs ynh 0.19.0 or later")
+		if refused != c.refused || c.refused && (len(b) != 0 || it.LastRun.Outcome != "operator_error") {
+			t.Errorf("%s on %s: refused %v, ran %q, %+v", c.model, c.caps, refused, b, it.LastRun)
+		}
+	}
+}
+
+// TestModelWordsAreCheckedAgainstTheImagesYnh: in an agent image it is the image's ynh that runs.
+func TestModelWordsAreCheckedAgainstTheImagesYnh(t *testing.T) {
+	h := newHarness(t)
+	h.e.Interactive = false
+	bin, calls := fakeDocker(t)
+	proxy := filepath.Join(t.TempDir(), "ynf-linux")
+	_ = os.WriteFile(proxy, []byte("x"), 0o755)
+	h.e.Executor = func(string) (executor.Executor, error) { return executor.Docker{Bin: bin, ProxyBinary: proxy}, nil }
+	h.e.BuildImage = func(context.Context, string, policy.Ynh) (string, error) { return "ynf-harness:abc", nil }
+	h.e.ImageHarness = imageCarries(t, testManifest)
+	h.e.ImageCapabilities = func(context.Context, string) (string, error) { return "0.11.0", nil }
+	h.e.Getenv = func(k string) string { return map[string]string{"ANTHROPIC_API_KEY": "k"}[k] }
+	h.f.lanes = strings.Replace(lanesYAML, `focus: tidy, auto_approve: edits`, `focus: tidy, model: deep`, 1)
+	h.f.labels[1] = []string{"ynf:approved"}
+	if err := h.e.Sweep(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	it := h.item(t, 1)
+	b, _ := os.ReadFile(calls)
+	if it.LastRun == nil || !strings.Contains(it.LastRun.Detail, "the agent image's ynh has 0.11.0") || len(b) != 0 {
+		t.Errorf("%+v\n%s", it.LastRun, b)
+	}
+}
+
 func TestYnhRunnerOnTheHost(t *testing.T) {
 	h := newHarness(t)
 	calls := fakeYnh(t)

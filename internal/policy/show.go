@@ -184,7 +184,7 @@ func laneProblems(doc []byte) []Problem {
 			l.Name = name
 			f.Lanes[name] = f.Defaults.apply(l)
 		}
-		harness, _ = f.harnessProblems()
+		harness, _ = f.laneRuleProblems()
 	}
 	var bad *InvalidError
 	switch {
@@ -369,6 +369,14 @@ func effective(lane, defaults layers) (map[string]any, map[string]string) {
 		for _, on := range []string{"on_claim", "on_propose", "on_review", "on_escalate", "on_done"} {
 			if get(out, "labels", on) == nil {
 				inherit([]string{"labels", on}, "labels", on)
+			}
+		}
+	}
+	// defaults.ynh reaches only a lane on the ynh runner, as Defaults.apply does.
+	if y, ok := get(out, "run", "ynh").(map[string]any); ok && get(out, "run", "runner") != "command" {
+		for _, k := range []string{"vendor", "model", "effort"} {
+			if empty(y[k]) {
+				inherit([]string{"ynh", k}, "run", "ynh", k)
 			}
 		}
 	}

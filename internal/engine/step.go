@@ -797,12 +797,12 @@ func (s *step) job(lane policy.Lane, r runner.Runner, ex executor.Executor, ynhH
 	if getenv == nil {
 		getenv = os.Getenv
 	}
-	for _, name := range lane.Run.Env {
+	y, isYnh := r.(runner.YnhRunner)
+	for _, name := range lane.Run.RunEnv(isYnh) {
 		if v := getenv(name); v != "" {
 			job.Secrets[name] = v
 		}
 	}
-	y, isYnh := r.(runner.YnhRunner)
 	if isYnh {
 		job.Timeout = runTimeout(e.RunTimeout, y.Cfg.Budgets)
 	}
@@ -828,6 +828,9 @@ func (s *step) job(lane policy.Lane, r runner.Runner, ex executor.Executor, ynhH
 				return job, false, fmt.Errorf("lane %s sets auto_approve, which needs ynh capabilities %s; this image's ynh has %s", lane.Name, autoApproveCapabilities, caps)
 			}
 		}
+		if err := s.checkModelWord(lane, y, "this image's", e.HostCapabilities); err != nil {
+			return job, false, err
+		}
 		// ynf does not enforce egress here, but the agent still needs its model's API, so the
 		// hosts the log says the job runner must allow include it.
 		job.Egress = withModelHosts(job.Egress, y)
@@ -845,6 +848,9 @@ func (s *step) job(lane policy.Lane, r runner.Runner, ex executor.Executor, ynhH
 			if !atLeast(caps, autoApproveCapabilities) {
 				return job, false, fmt.Errorf("--auto-approve needs ynh capabilities %s; this machine's ynh has %s", autoApproveCapabilities, caps)
 			}
+		}
+		if err := s.checkModelWord(lane, y, "this machine's", e.HostCapabilities); err != nil {
+			return job, false, err
 		}
 		return job, false, nil
 	}
@@ -875,12 +881,40 @@ func (s *step) job(lane policy.Lane, r runner.Runner, ex executor.Executor, ynhH
 			return job, false, fmt.Errorf("lane %s sets auto_approve, which needs ynh capabilities %s in the agent image; %s has %s: rebuild its base on a newer ynh", lane.Name, autoApproveCapabilities, job.Image, caps)
 		}
 	}
+	if e.ImageCapabilities != nil {
+		if err := s.checkModelWord(lane, y, "the agent image's", func(ctx context.Context) (string, error) {
+			return e.ImageCapabilities(ctx, job.Image)
+		}); err != nil {
+			return job, false, err
+		}
+	}
 	job.Egress = withModelHosts(job.Egress, y)
 	if y.Cfg.Vendor != "" {
 		job.Env["YNH_VENDOR"] = y.Cfg.Vendor
 	}
 	return job, true, nil
 }
+
+// checkModelWord refuses a lane whose model is one of ynh's words (fast, balanced, deep) on a ynh
+// that does not resolve them, before the run starts. ynh is the one whose capabilities are read,
+// and whose says it; a nil capabilities reads nothing.
+func (s *step) checkModelWord(lane policy.Lane, y runner.YnhRunner, whose string, capabilities func(context.Context) (string, error)) error {
+	if capabilities == nil || !slices.Contains(policy.ModelWords, y.Cfg.Model) {
+		return nil
+	}
+	caps, err := capabilities(s.ctx)
+	if err != nil {
+		return fmt.Errorf("read %s ynh capabilities: %w", whose, err)
+	}
+	if !atLeast(caps, modelWordCapabilities) {
+		return fmt.Errorf("lane %s sets model %s, which needs ynh 0.19.0 or later (capabilities %s); %s ynh has %s",
+			lane.Name, y.Cfg.Model, modelWordCapabilities, whose, caps)
+	}
+	return nil
+}
+
+// modelWordCapabilities is ynh 0.19.0's capabilities version, the first release with model words.
+const modelWordCapabilities = "0.15.0"
 
 // withModelHosts adds the lane's vendor's model API hosts to the hosts the lane allows, after
 // them and without repeating one the lane already lists.
@@ -914,7 +948,7 @@ var proxyVars = []string{"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"}
 // run.env (the model key) or the egress proxy's variables that the harness does not list never
 // arrive, and the run fails in a way that looks like the agent being stuck.
 func (s *step) checkPassthrough(lane policy.Lane, y runner.YnhRunner, h runner.Harness, behindProxy bool) error {
-	need := append([]string(nil), lane.Run.Env...)
+	need := lane.Run.RunEnv(true)
 	if behindProxy {
 		need = append(need, proxyVars...)
 	}

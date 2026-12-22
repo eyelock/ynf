@@ -277,6 +277,9 @@ func TestShowAgreesWithLoad(t *testing.T) {
 		pick(run, "executor", "k8s-job", "docker")
 		pick(run, "egress", "{}", "{allow: []}", "{allow: [a.example.com]}")
 		pick(m, "enabled", "true", "false")
+		pick(run, "ynh", "{harness: .}", "{harness: ., vendor: codex}", "{harness: ., model: m, effort: low}",
+			"{harness: ., vendors: {claude: {}, codex: {env: [K]}}}")
+		pick(run, "runner", "command", "ynh")
 		if whole {
 			run["command"] = map[string]any{"argv": []any{"true"}}
 			m["kind"], m["when"] = "originate", map[string]any{"converged": "open_pr"}
@@ -292,6 +295,7 @@ func TestShowAgreesWithLoad(t *testing.T) {
 		delete(defaults, "executor")
 		pick(defaults, "executor", "process", "ecs")
 		pick(defaults, "egress", "{}", "{allow: []}", "{allow: [d.example.com]}")
+		pick(defaults, "ynh", "{}", "{vendor: claude}", "{model: fast, effort: high}", "{vendor: codex, effort: low}")
 		b, err := yaml.Marshal(map[string]any{"version": 1, "defaults": defaults, "lanes": map[string]any{"x": lane(whole)}})
 		if err != nil {
 			t.Fatal(err)
