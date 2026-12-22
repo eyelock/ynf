@@ -748,6 +748,50 @@ func TestAConfigurationRepository(t *testing.T) {
 	}
 }
 
+// TestAFactoryAtAPath: factory.path names the folder that holds the factory, doctor and lanes say
+// which one was read, and a path that leaves the repository is refused.
+func TestAFactoryAtAPath(t *testing.T) {
+	e := setup(t)
+	files := map[string]string{
+		"/repos/o/r/contents/factories/docs/.agents/factory/factory.yaml": "version: 1\nrepos: [o/r]\n",
+		"/repos/o/r/contents/factories/docs/.agents/factory/lanes.yaml":   strings.ReplaceAll(lanes, "  off:", "  docs:"),
+	}
+	apiHook = func(w http.ResponseWriter, path string) bool {
+		body, ok := files[path]
+		if ok {
+			_ = json.NewEncoder(w).Encode(map[string]any{"type": "file", "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte(body))})
+		}
+		return ok
+	}
+	t.Cleanup(func() { apiHook = nil })
+	write := func(path string) {
+		if err := os.WriteFile(e.cfg, []byte("version: 1\nfactory: {repo: o/r, path: "+path+"}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("factories/docs")
+	if _, out, _ := e.run("doctor"); !strings.Contains(out, "o/r at c0ffee (factories/docs/.agents/factory)") {
+		t.Fatalf("doctor: %s", out)
+	}
+	code, out, stderr := e.run("--format", "json", "lanes", "show", "docs")
+	if code != 0 || !strings.Contains(out, `"path": "factories/docs"`) || !strings.Contains(out, `"config@c0ffee"`) {
+		t.Fatalf("lanes show: %d %s %s", code, out, stderr)
+	}
+	layer := filepath.Join(e.dir, "layer.yaml")
+	if err := os.WriteFile(layer, []byte("version: 1\nlanes:\n  docs:\n    enabled: false\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, stderr := e.run("lanes", "validate", "--repo", "o/r", "--file", layer); code != 0 || !strings.Contains(out, "of o/r/factories/docs") {
+		t.Fatalf("lanes validate: %d %s %s", code, out, stderr)
+	}
+	for _, bad := range []string{"../docs", "factories/../docs", "/factories/docs", "factories/docs/", "./docs", `""`} {
+		write(bad)
+		if code, _, _ := e.run("lanes", "show"); code != cli.ExitPolicy {
+			t.Errorf("path %s: exit %d", bad, code)
+		}
+	}
+}
+
 // TestLanesValidateRepo: a repository's lanes.yaml is checked merged over the configuration
 // repository's, as ynf reads it, so a layer that fails alone can be valid, and one that is wrong
 // merged is still refused. Without --repo the file stands alone, as it always did.

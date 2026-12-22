@@ -299,7 +299,7 @@ func (a *app) lanesCmd(ctx context.Context, args []string) error {
 		withPins(shown, (&policy.File{Lanes: lanes}).Pins())
 		if rp.Config != nil {
 			// Which layer set each value (ADR-006): the configuration repository or the repository.
-			shown["config"] = map[string]string{"repo": rp.Config.Repo, "sha": rp.Config.SHA}
+			shown["config"] = configLayer(rp.Config)
 			sources := map[string]map[string]string{}
 			for name := range lanes {
 				src, err := policy.LaneSources(rp.Config.Lanes, rp.Own, name)
@@ -658,8 +658,8 @@ func (a *app) validateMerged(ctx context.Context, repo, file string, doc []byte)
 	out := withPins(map[string]any{"valid": true, "file": file, "repo": repo, "lanes": names}, rp.File.Pins())
 	text := fmt.Sprintf("%s: valid, %d lanes (%s)", file, len(names), strings.Join(names, ", ")) + pinLines(rp.File.Pins())
 	if rp.Config != nil {
-		out["config"] = map[string]string{"repo": rp.Config.Repo, "sha": rp.Config.SHA}
-		text += fmt.Sprintf("\nmerged over config@%s of %s", short(rp.Config.SHA), rp.Config.Repo)
+		out["config"] = configLayer(rp.Config)
+		text += fmt.Sprintf("\nmerged over config@%s of %s", short(rp.Config.SHA), rp.Config.Where())
 	}
 	return a.out(out, text)
 }
@@ -739,6 +739,16 @@ func replayPolicy(ctx context.Context, e *engine.Engine, k string, doc []byte) (
 		return nil, merr
 	}
 	return rp.File, nil
+}
+
+// configLayer says where the configuration repository's lanes came from; path only when the
+// factory is not at the repository's root.
+func configLayer(fp *engine.FactoryPolicy) map[string]string {
+	m := map[string]string{"repo": fp.Repo, "sha": fp.SHA}
+	if fp.Path != "" {
+		m["path"] = fp.Path
+	}
+	return m
 }
 
 // onlyRepo is the enrolled repository when there is exactly one, so commands can default to it.

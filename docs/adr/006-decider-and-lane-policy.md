@@ -165,7 +165,8 @@ asks for.
 
 **Every decision records the policy hash**, the SHA-256 of the effective lane's normalised YAML,
 plus both source commits, just as ynh records `harness.sha`. A step's log entry is
-`{event, facts, policy: {hash, config_sha, repo_sha}, decision}`.
+`{event, facts, policy: {hash, config_sha, config_path, repo_sha}, decision}`, where `config_path`
+is there only for a factory in a folder.
 
 **The vendor relay is a lane's setting, in its `ynh` block.** `telemetry_relay: true` sets
 `YNH_TELEMETRY_RELAY=1` for the lane's runs, so `ynh agent run` starts `ynr relay` beside the
@@ -178,7 +179,8 @@ at load. It is in the policy hash like every other setting.
 **A lane has an id.** Telemetry names a lane by where it is defined plus its name, host first:
 `github.com/example-org/factory-config#lint-paydown` for a lane in the configuration repository, however
 a target repository overrides it (the override is a variant of the same lane, told apart by the
-harness and focus the run used), and `github.com/eyelock/ynh#docs-refresh` for a lane a target
+harness and focus the run used), the same with the factory's folder after the repository when the
+repository holds several factories (`github.com/example-org/factories/factories/docs#typos`), and `github.com/eyelock/ynh#docs-refresh` for a lane a target
 repository defines itself. A lane may declare an explicit `id` in `lanes.yaml`, which then is its
 id and stays fixed if the repository that defines it moves. The id is for telemetry and
 conformance; the lane's name stays what rules, labels and `--lane` use.

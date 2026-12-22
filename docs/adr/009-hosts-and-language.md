@@ -73,7 +73,8 @@ Layers are shared through the registry, so the factory flavour costs one small l
 
 **An instance's settings and the factory's configuration are separate.** An instance's own
 `config.yaml` holds what belongs to that machine: its store, its memory, its credentials by
-variable name, its telemetry, and which configuration repository it follows. Enrolment, trackers, forges and
+variable name, its telemetry, and which configuration repository it follows
+(and which folder of it, when that repository holds several factories). Enrolment, trackers, forges and
 default lanes are the factory's, in its configuration repository (ADR-006), so every worker in a
 pool follows one reviewed source.
 

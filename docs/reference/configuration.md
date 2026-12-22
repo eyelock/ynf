@@ -9,6 +9,7 @@ the folder the file is in.
 | `version` | required | `1`. |
 | `repos` | one of `repos` or `factory` | Enrolled repositories, `owner/name`. ynf reads each one's lanes from its default branch. |
 | `factory.repo` | one of `repos` or `factory` | The factory's configuration repository (ADR-006), `owner/name` or `host/owner/name`. Its `factory.yaml` enrols repositories instead of `repos`, and its `lanes.yaml` lies under every enrolled repository's lanes, below. |
+| `factory.path` | the root | The folder in `factory.repo` that holds the factory, such as `factories/docs`, when the repository holds more than one. No segment may start with a dot. |
 | `images.build` | `true` | Build an agent image with `ynh image` (with `--trust` on a ynh that has the trust gate) for a lane that names no published one (`run.image`). `false` on a deployed factory, so it only runs pinned, published images. |
 | `executor` | none | `inline` declares this instance runs inside containment the operator provides: the factory image run as a job (ADR-007, ADR-009). Every run then starts ynh as a process beside ynf, as `inline_user`, using the harness installed in the image; the run's folders and the repository mirror are handed to that user for the run and taken back after. The job runner provides the containment: run the image as root with `--cap-drop ALL --cap-add SETUID --cap-add SETGID --cap-add CHOWN --security-opt no-new-privileges`, and a network policy allowing the forge, the model API and the lane's hosts. Never set it outside such a container. |
 | `inline_user` | `ynh` | The user inline runs run as. It must not be the user ynf runs as, so the run cannot read ynf's environment or token. |
@@ -114,8 +115,18 @@ else, asked with `ynr info --format json`. `ynf doctor` shows what it found. Fin
 ## The configuration repository
 
 A factory's configuration lives outside the repositories it works on, in a repository of its own,
-read from its default branch at a resolved commit (ADR-006). In its factory folder
-(`.agents/factory/`, or a fallback):
+read from its default branch at a resolved commit (ADR-006), in its factory folder
+(`.agents/factory/`, or a fallback).
+
+One repository can hold several factories, each in a folder of its own. `factory.path` says which
+one this ynf runs, and the factory folder is then looked for under it and nowhere else:
+
+```yaml
+factory: { repo: example-org/factories, path: factories/docs }
+```
+
+The path is only for the configuration repository: an enrolled repository's own `lanes.yaml` is
+always at its root. The factory folder holds:
 
 - `factory.yaml`, validated against [`docs/schema/factory.schema.json`](../schema/factory.schema.json):
   `version: 1`, the enrolled `repos`, and the `trackers` and `forges` the factory works with.

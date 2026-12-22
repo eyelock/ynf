@@ -28,6 +28,8 @@ type Config struct {
 	// Factory names the configuration repository, which enrols repositories instead of Repos.
 	Factory *struct {
 		Repo string `yaml:"repo"`
+		// Path is the folder in Repo that holds the factory; empty is its root.
+		Path string `yaml:"path"`
 	} `yaml:"factory"`
 	Store   string `yaml:"store"`
 	WorkDir string `yaml:"work_dir"`

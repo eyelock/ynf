@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -63,6 +64,9 @@ type Engine struct {
 	// are laid over (ADR-006). Empty: Repos is the enrolment and each repository's lanes stand
 	// alone.
 	ConfigRepo string
+	// ConfigPath is the folder in ConfigRepo that holds the factory, so one repository can hold
+	// several; empty is its root. An enrolled repository's own lanes are always at its root.
+	ConfigPath string
 	// Trackers are the tracker instances by host (ADR-003).
 	Trackers map[string]tracker.Tracker
 	Git      Git
@@ -169,11 +173,15 @@ type RepoPolicy struct {
 // resolved commit.
 type FactoryPolicy struct {
 	Repo  string
+	Path  string // the folder in Repo that holds the factory; empty is its root
 	SHA   string
-	Dir   string
+	Dir   string // the factory folder, from the repository's root
 	File  *policy.Factory
 	Lanes []byte // its lanes.yaml; empty when it has none
 }
+
+// Where is the repository and, when the factory is not at its root, the folder that holds it.
+func (fp *FactoryPolicy) Where() string { return path.Join(fp.Repo, fp.Path) }
 
 func (e *Engine) log() *slog.Logger {
 	if e.Log == nil {
@@ -202,11 +210,14 @@ func (e *Engine) Factory(ctx context.Context) (*FactoryPolicy, error) {
 		return e.factory, nil
 	}
 	e.mu.Unlock()
-	sha, files, dir, _, err := e.readFactoryFolder(ctx, e.ConfigRepo, policy.FactoryFile, policy.LanesFile)
+	sha, files, dir, _, err := e.readFactoryFolder(ctx, e.ConfigRepo, e.ConfigPath, policy.FactoryFile, policy.LanesFile)
 	if err != nil {
 		return nil, fmt.Errorf("the configuration repository %s: %w", e.ConfigRepo, err)
 	}
 	if files[policy.FactoryFile] == nil {
+		if e.ConfigPath != "" {
+			return nil, fmt.Errorf("the configuration repository %s has no %s in any of %v under %s", e.ConfigRepo, policy.FactoryFile, policy.FactoryDirs, e.ConfigPath)
+		}
 		return nil, fmt.Errorf("the configuration repository %s has no %s in any of %v", e.ConfigRepo, policy.FactoryFile, policy.FactoryDirs)
 	}
 	f, err := policy.LoadFactory(files[policy.FactoryFile])
@@ -219,7 +230,7 @@ func (e *Engine) Factory(ctx context.Context) (*FactoryPolicy, error) {
 	if err := e.addTrackers(f); err != nil {
 		return nil, fmt.Errorf("%s: %w", e.ConfigRepo, err)
 	}
-	fp := &FactoryPolicy{Repo: e.ConfigRepo, SHA: sha, Dir: dir, File: f, Lanes: files[policy.LanesFile]}
+	fp := &FactoryPolicy{Repo: e.ConfigRepo, Path: e.ConfigPath, SHA: sha, Dir: dir, File: f, Lanes: files[policy.LanesFile]}
 	e.mu.Lock()
 	e.factory = fp
 	e.mu.Unlock()
@@ -245,8 +256,9 @@ func (e *Engine) Enrolled(ctx context.Context) ([]string, error) {
 }
 
 // readFactoryFolder reads names from the first factory folder holding any of them, on repo's
-// default branch at its head commit.
-func (e *Engine) readFactoryFolder(ctx context.Context, repo string, names ...string) (sha string, files map[string][]byte, dir string, shadowed []string, err error) {
+// default branch at its head commit. It looks under the folder under, or at the root when that is
+// empty; dir and shadowed are from the root either way.
+func (e *Engine) readFactoryFolder(ctx context.Context, repo, under string, names ...string) (sha string, files map[string][]byte, dir string, shadowed []string, err error) {
 	fg, name, err := e.forgeFor(repo)
 	if err != nil {
 		return "", nil, "", nil, err
@@ -260,6 +272,7 @@ func (e *Engine) readFactoryFolder(ctx context.Context, repo string, names ...st
 	}
 	found := map[string]map[string][]byte{}
 	for _, d := range policy.FactoryDirs {
+		d = path.Join(under, d)
 		for _, n := range names {
 			b, err := fg.File(ctx, name, sha, d+"/"+n)
 			switch {
@@ -273,7 +286,13 @@ func (e *Engine) readFactoryFolder(ctx context.Context, repo string, names ...st
 			}
 		}
 	}
-	dir, shadowed = policy.Resolve(func(d string) bool { return found[d] != nil })
+	dir, shadowed = policy.Resolve(func(d string) bool { return found[path.Join(under, d)] != nil })
+	if dir != "" {
+		dir = path.Join(under, dir)
+	}
+	for i := range shadowed {
+		shadowed[i] = path.Join(under, shadowed[i])
+	}
 	return sha, found[dir], dir, shadowed, nil
 }
 
@@ -292,7 +311,7 @@ func (e *Engine) Policy(ctx context.Context, repo string) (*RepoPolicy, error) {
 	if err != nil {
 		return nil, err
 	}
-	sha, files, dir, shadowed, err := e.readFactoryFolder(ctx, repo, policy.LanesFile)
+	sha, files, dir, shadowed, err := e.readFactoryFolder(ctx, repo, "", policy.LanesFile)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", repo, err)
 	}

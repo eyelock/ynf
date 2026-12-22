@@ -1971,6 +1971,71 @@ lanes:
 	}
 }
 
+// TestAFactoryAtAPath: one repository holds several factories, each in a folder. ynf reads only the
+// one it is given, two factories' lanes of the same name have different ids, a decision records the
+// folder, and an enrolled repository's own lanes stay at its root.
+func TestAFactoryAtAPath(t *testing.T) {
+	ctx := context.Background()
+	at := func(path string) *harness {
+		h := newHarness(t)
+		h.e.Repos = nil
+		h.e.ConfigRepo, h.e.ConfigPath = "example-org/factories", path
+		for _, dir := range []string{"factories/docs", "factories/lint"} {
+			h.f.setFile("example-org/factories", dir+"/.agents/factory/factory.yaml", []byte("version: 1\nrepos: [o/r]\n"))
+			h.f.setFile("example-org/factories", dir+"/.agents/factory/lanes.yaml", []byte(`version: 1
+lanes:
+  tidy:
+    kind: originate
+    intake: [{github.search: "label:ynf:tidy", every: 5m}]
+    run: {runner: command, command: {argv: ["`+dir+`"]}}
+    when: {converged: open_pr}
+`))
+		}
+		h.f.setFile("example-org/factories", ".agents/factory/lanes.yaml", nil)
+		return h
+	}
+	ids := map[string]bool{}
+	for _, dir := range []string{"factories/docs", "factories/lint"} {
+		h := at(dir)
+		rp, err := h.e.Policy(ctx, "o/r")
+		if err != nil {
+			t.Fatal(err)
+		}
+		tidy := rp.File.Lanes["tidy"]
+		if tidy.Run.Command.Argv[0] != dir || rp.Config.Dir != dir+"/.agents/factory" || rp.Dir != ".agents/factory" {
+			t.Fatalf("%s: read %v, config in %s, repository in %s", dir, tidy.Run.Command.Argv, rp.Config.Dir, rp.Dir)
+		}
+		id := h.e.LaneID(rp, tidy)
+		if id != "github.com/example-org/factories/"+dir+"#tidy" {
+			t.Fatalf("lane id %s", id)
+		}
+		ids[id] = true
+		if own := h.e.LaneID(rp, policy.Lane{Name: "agent"}); own != "github.com/o/r#agent" {
+			t.Fatalf("a lane the repository defines: %s", own)
+		}
+	}
+	if len(ids) != 2 {
+		t.Fatalf("two factories' lanes share an id: %v", ids)
+	}
+
+	h := at("factories/docs")
+	h.f.labels[1] = []string{"ynf:agent"}
+	if _, err := h.e.Start(ctx, engine.StartRequest{Ref: tracker.Ref{Host: "github.com", Key: "o/r#1"}, Lane: "agent"}); err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := h.e.Store.Log(ctx, "item/github.com/o/r/issues/1")
+	if !strings.Contains(string(entries[0].Body), `"config":"example-org/factories","config_sha":"c0ffee","config_path":"factories/docs"`) {
+		t.Fatalf("the decision should record the factory's folder: %s", entries[0].Body)
+	}
+
+	// No factory in that folder is an error that names it, and never falls back to the root's.
+	missing := at("factories/none")
+	missing.f.setFile("example-org/factories", ".agents/factory/factory.yaml", []byte("version: 1\nrepos: [o/r]\n"))
+	if _, err := missing.e.Enrolled(ctx); err == nil || !strings.Contains(err.Error(), "under factories/none") {
+		t.Fatalf("a folder with no factory: %v", err)
+	}
+}
+
 // TestASecondForge: a forge the configuration repository declares, such as a GitHub Enterprise
 // Server, carries its own repositories end to end: enrolment, keys, the run, the pull request on
 // that forge and not the default, mirrors kept apart by host, and webhooks from it.

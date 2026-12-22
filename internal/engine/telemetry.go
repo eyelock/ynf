@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -40,18 +41,19 @@ func repoAttrs(hostFirst string) []attribute.KeyValue {
 
 // LaneID is the lane's id in telemetry (ADR-006): the id the lane declares, else where it is
 // defined, host first, then its name: github.com/example-org/factory-config#lint-paydown for a lane in
-// the configuration repository, however a repository overrides it, and
+// the configuration repository, however a repository overrides it, with the factory's folder after
+// the repository when it has one (github.com/example-org/factories/factories/docs#typos), and
 // github.com/eyelock/ynh#docs-refresh for one the repository defines itself.
 func (e *Engine) LaneID(rp *RepoPolicy, lane policy.Lane) string {
 	if lane.ID != "" {
 		return lane.ID
 	}
-	where := rp.Repo
+	where, under := rp.Repo, ""
 	if rp.Config != nil && policy.DefinesLane(rp.Config.Lanes, lane.Name) {
-		where = rp.Config.Repo
+		where, under = rp.Config.Repo, rp.Config.Path
 	}
 	host, name := e.splitRepo(where)
-	return host + "/" + name + "#" + lane.Name
+	return path.Join(host, name, under) + "#" + lane.Name
 }
 
 // clip bounds and scrubs a string that came from outside, such as a webhook's headers, before it

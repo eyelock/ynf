@@ -387,6 +387,7 @@ func (a *app) engine() (*engine.Engine, error) {
 		DetectYnh:         runner.DetectedYnh,
 		Repos:             c.Repos,
 		ConfigRepo:        configRepo(c),
+		ConfigPath:        configPath(c),
 		Lanes:             a.lanes,
 		WorkDir:           c.WorkPath(),
 		Owner:             c.Owner,
@@ -424,6 +425,15 @@ func configRepo(c *config.Config) string {
 		return parts[1] + "/" + parts[2]
 	}
 	return c.Factory.Repo
+}
+
+// configPath is the folder in the configuration repository that holds the factory; empty is its
+// root.
+func configPath(c *config.Config) string {
+	if c.Factory == nil {
+		return ""
+	}
+	return c.Factory.Path
 }
 
 // forgeWorkspace is the git workspace for the forge at host: it clones and pushes to that host,

@@ -23,8 +23,8 @@ groups:
         type: string
         stability: development
         brief: >
-          The lane's id: where the lane is defined, host first, then its name, or the lane's own
-          explicit id. ynr stamps it on a run's records from ynf's run manifest, on ynf's behalf.
+          The lane's id: where the lane is defined, host first (with the factory's folder when it
+          has one), then its name, or the lane's own explicit id. ynr stamps it on a run's records from ynf's run manifest, on ynf's behalf.
         examples: ["github.com/example-org/factory-config#lint-paydown", "github.com/eyelock/ynh#docs-refresh"]
         annotations:
           ynr.cardinality: 100
