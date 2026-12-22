@@ -26,8 +26,8 @@ const (
 )
 
 // NoVendorNote is what Show says of a ynh lane that names no vendor.
-const NoVendorNote = "run.ynh.vendor is not set: ynf sets none and leaves the choice to ynh. " +
-	"Network access assumes claude, so a lane whose agent is another vendor needs its API host in run.egress.allow."
+const NoVendorNote = "run.ynh.vendor is not set: ynf passes no --backend, so ynh agent run starts claude, " +
+	"whatever the harness's default_vendor says, and claude's API host is allowed."
 
 // YAMLError is a file that is not YAML, so there is nothing to show.
 type YAMLError struct {

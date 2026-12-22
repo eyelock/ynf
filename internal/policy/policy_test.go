@@ -375,3 +375,13 @@ func TestACommandsImageWinsOnlyForTheCommandRunner(t *testing.T) {
 		t.Fatal("no command block")
 	}
 }
+
+// TestLaneVendors: the schema lists the backends ynh agent run has.
+func TestLaneVendors(t *testing.T) {
+	for vendor, ok := range map[string]bool{"claude": true, "codex": true, "cursor": true, "opencode": true, "copilot": false} {
+		doc := "version: 1\nlanes:\n  x:\n    kind: originate\n    intake: [{github.search: q, every: 5m}]\n    run: {ynh: {harness: ., vendor: " + vendor + "}}\n    when: {converged: open_pr}\n"
+		if _, err := policy.Load([]byte(doc)); (err == nil) != ok {
+			t.Errorf("%s: accepted %v, want %v (%v)", vendor, err == nil, ok, err)
+		}
+	}
+}

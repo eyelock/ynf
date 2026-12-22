@@ -100,9 +100,9 @@ The two files are merged before `defaults` apply, so a lane in the base file bea
 `retention: 90d`, `no_ci_after: 30m`, `run.egress.allow: []`, `stop.min_sample: 20` and
 `pr.draft: true`.
 
-A lane with a `run.ynh` block and no `run.ynh.vendor` has no vendor in `effective`: ynf sets none
-and leaves the choice to ynh. Network access assumes `claude`, so a lane whose agent is another
-vendor needs its API host in `run.egress.allow`; the lane's `notes` say so.
+A lane with a `run.ynh` block and no `run.ynh.vendor` has no vendor in `effective`: ynf passes no
+`--backend`, so `ynh agent run` starts `claude`, whatever the harness's `default_vendor` says, and
+claude's API host is allowed; the lane's `notes` say so.
 
 `factory show --file` prints `file`, `fingerprint`, `complete`, `set`, `effective`, `sources`,
 `problems` and `not_checked`. A `factory.yaml` inherits nothing and ynf adds nothing to it, so

@@ -109,7 +109,7 @@ func TestShowSaysWhereEachValueComesFrom(t *testing.T) {
 	if !slices.Contains(l.Notes, NoVendorNote) || l.Sources["/run/ynh/vendor"] != "" {
 		t.Errorf("a lane with no vendor: %v", l.Notes)
 	}
-	if !strings.Contains(NoVendorNote, "ynf sets none and leaves the choice to ynh") || !strings.Contains(NoVendorNote, "assumes claude") {
+	if !strings.Contains(NoVendorNote, "ynf passes no --backend") || !strings.Contains(NoVendorNote, "starts claude") {
 		t.Error(NoVendorNote)
 	}
 	if s.Fingerprint != Fingerprint([]byte(showFile)) || !strings.HasPrefix(s.Fingerprint, "sha256:") {

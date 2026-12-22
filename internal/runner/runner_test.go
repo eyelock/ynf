@@ -386,3 +386,24 @@ func TestDetectionTrusts(t *testing.T) {
 		}
 	}
 }
+
+// TestYnhBackend: a lane's vendor is passed as --backend, on the host and in an agent image, and a
+// lane without one passes none.
+func TestYnhBackend(t *testing.T) {
+	for _, inImage := range []bool{false, true} {
+		for _, vendor := range []string{"", "claude", "codex", "cursor", "opencode"} {
+			y := runner.YnhRunner{Cfg: policy.Ynh{Harness: ".", Vendor: vendor}}
+			argv, err := y.Command(runner.Spec{InImage: inImage, TaskFile: "t", RunDir: "r"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			i := slices.Index(argv, "--backend")
+			if vendor == "" && i >= 0 || vendor != "" && (i < 0 || argv[i+1] != vendor) {
+				t.Errorf("in image %v, vendor %q: %v", inImage, vendor, argv)
+			}
+		}
+	}
+	if _, ok := runner.ModelHosts["copilot"]; ok {
+		t.Error("ynh agent run has no copilot backend")
+	}
+}
