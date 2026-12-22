@@ -17,7 +17,7 @@ import (
 // features is what this ynf can do that an earlier one could not, for a client that asks before it
 // calls (`ynf version --format json`). Entries are only ever added.
 var features = []string{"lanes-show-file", "factory-show-file", "schema", "lanes-edit", "lanes-add",
-	"lanes-vendor-defaults", "lanes-vendors", "factory-title"}
+	"lanes-vendor-defaults", "lanes-vendors", "factory-title", "factory-edit", "factory-init"}
 
 // reasonedError carries a stable reason name, and the problems behind it, beside an error.
 type reasonedError struct {
@@ -78,10 +78,10 @@ var localVerbs = map[string]bool{"edit": true, "set": true, "unset": true, "remo
 // configuration.
 func readsLocalFile(cmd string, rest []string) bool {
 	switch cmd {
-	case "schema":
+	case "schema", "factory":
 		return true
-	case "lanes", "factory":
-		if cmd == "lanes" && len(rest) > 0 && localVerbs[rest[0]] {
+	case "lanes":
+		if len(rest) > 0 && localVerbs[rest[0]] {
 			return true
 		}
 		if len(rest) == 0 || rest[0] != "show" {
@@ -166,41 +166,6 @@ func (a *app) lanesShowFile(file, base string, args []string) error {
 	}
 	writeFindings(&b, s.Problems, s.NotChecked)
 	return a.out(shownFile{File: file, Base: base, Shown: s}, b.String())
-}
-
-// factoryCmd is `ynf factory show --file`.
-func (a *app) factoryCmd(args []string) error {
-	if len(args) == 0 || args[0] != "show" {
-		return withCode(ExitUsage, errors.New("factory show --file <path>"))
-	}
-	fs := a.flags("factory show")
-	file := fs.String("file", "", "")
-	rest, err := a.parseAnywhere(fs, args[1:])
-	if err != nil {
-		return err
-	}
-	if *file == "" || len(rest) > 0 {
-		return withCode(ExitUsage, errors.New("factory show --file <path>"))
-	}
-	doc, err := readInput("file", *file)
-	if err != nil {
-		return err
-	}
-	s, err := policy.ShowFactory(doc)
-	if err != nil {
-		return notYAML("file", *file, err)
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "%s  %s\n\n", *file, s.Fingerprint)
-	for _, p := range slices.Sorted(maps.Keys(s.Sources)) {
-		v, _ := s.Effective.(map[string]any)
-		fmt.Fprintf(&b, "  %-32s %s\n", p, jsonText(policy.At(v, p)))
-	}
-	writeFindings(&b, s.Problems, s.NotChecked)
-	return a.out(struct {
-		File string `json:"file"`
-		*policy.ShownFactory
-	}{*file, s}, b.String())
 }
 
 // schema prints the schema this ynf checks a file against, whatever --format says: it is JSON.

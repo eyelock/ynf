@@ -93,36 +93,44 @@ func stale(file string, now []byte) error {
 		err: fmt.Errorf("%s has changed since it was shown: %s", file, is)})
 }
 
-// save writes an edit of file, whose text was doc (nil when there was no file), and prints it.
+// save writes an edit of a lanes file, whose text was doc (nil when there was no file), and prints it.
 func (a *app) save(file, base string, doc []byte, edited *policy.Edited, dryRun bool) error {
-	saved := false
-	if edited.Changed && !dryRun {
-		unwritable := func(err error) error {
-			return withCode(ExitPolicy, reasonedError{reason: "unwritable", input: "file", err: err})
+	saved := edited.Changed && !dryRun
+	if saved {
+		if err := writeEdit(file, doc, edited.Doc); err != nil {
+			return err
 		}
-		if doc == nil {
-			if err := createFile(file, edited.Doc); err != nil {
-				if errors.Is(err, fs.ErrExist) {
-					now, _ := os.ReadFile(file)
-					return stale(file, now)
-				}
-				return unwritable(err)
-			}
-		} else {
-			now, err := readInput("file", file)
-			if err != nil {
-				return err
-			}
-			if policy.Fingerprint(now) != policy.Fingerprint(doc) {
-				return stale(file, now)
-			}
-			if err := replaceFile(file, edited.Doc); err != nil {
-				return unwritable(err)
-			}
-		}
-		saved = true
 	}
 	return a.out(editedFile{File: file, Base: base, Saved: saved, Shown: edited.Shown, Notices: edited.Notices}, editText(file, saved, dryRun, edited))
+}
+
+// writeEdit writes out over file, whose text was doc (nil when there was no file), and refuses a
+// file that has changed since it was read.
+func writeEdit(file string, doc, out []byte) error {
+	unwritable := func(err error) error {
+		return withCode(ExitPolicy, reasonedError{reason: "unwritable", input: "file", err: err})
+	}
+	if doc == nil {
+		if err := createFile(file, out); err != nil {
+			if errors.Is(err, fs.ErrExist) {
+				now, _ := os.ReadFile(file)
+				return stale(file, now)
+			}
+			return unwritable(err)
+		}
+		return nil
+	}
+	now, err := readInput("file", file)
+	if err != nil {
+		return err
+	}
+	if policy.Fingerprint(now) != policy.Fingerprint(doc) {
+		return stale(file, now)
+	}
+	if err := replaceFile(file, out); err != nil {
+		return unwritable(err)
+	}
+	return nil
 }
 
 // lanesAdd is `lanes add`: a new lane, switched off, from a starter or a copy.
@@ -333,18 +341,32 @@ func replaceFile(path string, doc []byte) error {
 	return os.Rename(tmp, target)
 }
 
+// savedState says what became of an edit.
+func savedState(changed, saved, dryRun bool) string {
+	switch {
+	case !changed:
+		return "unchanged"
+	case dryRun:
+		return "not saved (--dry-run)"
+	case !saved:
+		return "not saved"
+	}
+	return "saved"
+}
+
+func writeNotices(b *strings.Builder, notices []policy.Problem) {
+	if len(notices) == 0 {
+		return
+	}
+	b.WriteString("\nnotices:\n")
+	for _, n := range notices {
+		fmt.Fprintf(b, "  %s\n", strings.TrimPrefix(n.Path+": "+n.Message, ": "))
+	}
+}
+
 func editText(file string, saved, dryRun bool, e *policy.Edited) string {
 	var b strings.Builder
-	state := "saved"
-	switch {
-	case !e.Changed:
-		state = "unchanged"
-	case dryRun:
-		state = "not saved (--dry-run)"
-	case !saved:
-		state = "not saved"
-	}
-	fmt.Fprintf(&b, "%s  %s  %s\n", file, state, e.Shown.Fingerprint)
+	fmt.Fprintf(&b, "%s  %s  %s\n", file, savedState(e.Changed, saved, dryRun), e.Shown.Fingerprint)
 	for _, name := range slices.Sorted(maps.Keys(e.Shown.Lanes)) {
 		l := e.Shown.Lanes[name]
 		fmt.Fprintf(&b, "\nlane %s\n", name)
@@ -353,11 +375,6 @@ func editText(file string, saved, dryRun bool, e *policy.Edited) string {
 		}
 	}
 	writeFindings(&b, e.Shown.Problems, e.Shown.NotChecked)
-	if len(e.Notices) > 0 {
-		b.WriteString("\nnotices:\n")
-		for _, n := range e.Notices {
-			fmt.Fprintf(&b, "  %s\n", strings.TrimPrefix(n.Path+": "+n.Message, ": "))
-		}
-	}
+	writeNotices(&b, e.Notices)
 	return b.String()
 }

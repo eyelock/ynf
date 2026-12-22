@@ -44,6 +44,8 @@ request. The host is the forge's own, so an issue on GitHub Enterprise Server is
 | `ynf lanes unset <lane>\|--defaults <key>... --file <path>` | Removes settings from the file, so that they are inherited again. |
 | `ynf lanes remove <lane> --file <path>` | Removes a lane from the file. |
 | `ynf factory show --file <path>` | The same for a `factory.yaml`. |
+| `ynf factory edit --file <path> [--expect <fingerprint>] [--dry-run]` | Changes a `factory.yaml` on this machine, from a JSON list of changes on standard input. See [Creating and editing a factory](#creating-and-editing-a-factory). |
+| `ynf factory init [<folder>] --repo <owner/name>... [--title <text>] [--description <text>] [--dry-run]` | Creates a factory: writes `.agents/factory/factory.yaml` in `<folder>`, the current one by default. |
 | `ynf schema lanes\|factory` | Prints the JSON schema this ynf checks a `lanes.yaml` or `factory.yaml` against. The output is the schema itself, whatever `--format` says. |
 | `ynf start <ref> [--repo <host/owner/name>] [--lane <name>] [--auto-approve edits\|all] [--detach]` | An instruction: take on this one ticket now (ADR-003). It reads the ticket, checks its repository is enrolled and reachable, that a lane takes it, and that the ticket has every label the lane's runs read (a `{label.<prefix>}` in its command or sensor scopes) (`--lane`, or the repository's only originate lane), and refuses with exit 33 before creating anything if any check fails. It then steps the item until it waits on something outside ynf (CI, a review, a person) and prints its state and pull request. Run from a terminal it is attended: the uncontained `process` executor is allowed, and only `--auto-approve` here switches off the agent's approval prompts on this machine (a lane's `auto_approve` applies only inside containment, ADR-007). `--detach` only records it, for a running `ynf serve` to step. A GitHub issue's code goes to its own repository; give `--repo` for any other ticket. |
 | `ynf start --prompt <text> [--label <prefix:value>]... --repo <owner/name> [--lane <name>] [--auto-approve edits\|all] [--detach]` | The same, for work with no ticket: the prompt is the task, the branch is `ynf/adhoc-<id>`, and the draft pull request carries the conversation. `--label` gives the work the labels a ticket would have, for a lane whose runs read them (`{label.pkg}`). |
@@ -252,6 +254,39 @@ folder must exist. `--expect` then refuses, since there is nothing that was show
 `saved`, the fields of `lanes show --file` for the new text (`lanes` only the one added) and
 `notices`.
 
+## Creating and editing a factory
+
+`factory init` writes one file, `.agents/factory/factory.yaml` under `<folder>` (the current folder
+by default, created when it is not there), with `version: 1`, the `title` and `description` when
+given, and the repositories of each `--repo`. At least one `--repo` is needed. It does not write a
+`lanes.yaml`: the first [`lanes add`](#adding-a-lane) does. It refuses (`factory_exists`) when the
+folder already has any of `.agents/factory`, `.ynh/ynf`, `.ynm/ynf` or `.ynf`, and a repository
+the schema does not take (`invalid`). It has no `--expect`, since there is no file yet to have been
+shown.
+
+```sh
+ynf factory init config --repo acme/payments --title "Payments"
+ynf lanes add tidy --starter command --file config/.agents/factory/lanes.yaml
+```
+
+`factory edit` works as [`lanes edit`](#editing-a-lanes-file) does, on a `factory.yaml`: the same
+JSON list on standard input, the same `--expect` and `--dry-run`, only the settings changed
+rewritten, and nothing saved when a change adds a problem the file does not already have. A path is
+a JSON Pointer from the root of the file, such as `/repos`, `/title` or `/trackers/jira/site`. A
+list is replaced whole, so give every repository to keep:
+
+```sh
+echo '[{"op":"set","path":"/repos","value":["acme/payments","acme/billing"]},
+       {"op":"set","path":"/description","value":"Takes money"}]' |
+  ynf factory edit --file config/.agents/factory/factory.yaml
+```
+
+Comments inside a list or mapping that is replaced are lost, and the notice `comment_lost` says
+which.
+
+Both print `file`, `saved`, the fields of `factory show --file` for the new text (`fingerprint` of
+the new text) and `notices`, a list of [findings](#findings).
+
 ## Features
 
 `ynf --format json version` lists in `features` what this ynf can do that an earlier one could not,
@@ -267,6 +302,8 @@ for a client to check before it calls. Entries are only added. An older ynf has 
 | `lanes-vendor-defaults` | `defaults.ynh.vendor`, `model` and `effort` in a [lanes file](lanes.md) |
 | `lanes-vendors` | `run.ynh.vendors`, the vendors a ticket may use |
 | `factory-title` | `title` and `description` in `factory.yaml`, shown by `factory show` |
+| `factory-edit` | `factory edit` |
+| `factory-init` | `factory init` |
 
 ## What the log shows
 
@@ -301,6 +338,7 @@ have `problems`, a list of [findings](#findings). When a file given to the comma
 | `invalid` | A file breaks its schema, or names a harness ynf cannot use, or changes would make it wrong. `problems` says where. | `30` |
 | `bad_change` | The changes cannot be read, or name something that cannot be changed. | `30` |
 | `unsupported` | The file is written in a way ynf cannot edit, so nothing was saved. | `30` |
+| `factory_exists` | `factory init` was given a folder that already has a factory folder. | `30` |
 | `last_lane` | The changes would leave a file with no lane. Switch the lane off, or delete the file. | `30` |
 | `unwritable` | The file could not be written. | `30` |
 | `stale_file` | The file changed since it was shown (`--expect`). | `34` |

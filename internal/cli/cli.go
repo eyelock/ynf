@@ -58,6 +58,8 @@ Usage:
   ynf lanes add <name> --starter <starter>|--copy <lane>|--from <file> <lane> --file <path> [--base <path>] [--expect <fingerprint>] [--dry-run]
   ynf lanes starters            the lanes built in, for lanes add --starter
   ynf factory show --file <path>
+  ynf factory edit --file <path> [--expect <fingerprint>] [--dry-run]   (changes as JSON on standard input)
+  ynf factory init [<folder>] --repo <owner/name>... [--title <text>] [--description <text>] [--dry-run]
   ynf schema lanes|factory      the JSON schema this ynf checks those files against
   ynf sweep [--until-settled] [--timeout 20m] [--interval 15s] [--lane name]...
   ynf serve [--interval 1m] [--listen :8080 [--webhook-secret-env YNF_WEBHOOK_SECRET] [--start-token-env YNF_START_TOKEN]] [--lane name]...

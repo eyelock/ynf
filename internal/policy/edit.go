@@ -190,27 +190,15 @@ func Edit(doc, base []byte, changes []Change) (*Edited, error) {
 	}
 
 	want := asMap(was)
-	out := src
-	var notices []Problem
-	for _, c := range list {
-		done, err := applyExpected(want, c)
-		if err != nil {
-			return nil, err
-		}
-		if !done {
-			notices = append(notices, Problem{NoticeNothingToUnset, c.Path, "not set in the file, so there is nothing to unset"})
-			continue
-		}
-		if out, err = applyText(out, c); err != nil {
-			return nil, err
-		}
+	out, notices, err := applyChanges(src, want, list)
+	if err != nil {
+		return nil, err
 	}
 	if len(asMap(want["lanes"])) == 0 && slices.ContainsFunc(list, change.removesLane) {
 		return nil, refuse(ReasonLastLane, "a lanes file needs at least one lane: switch the lane off with enabled: false, or delete the file")
 	}
-	got, err := decodeAny(out)
-	if err != nil || !sameValue(got, want) {
-		return nil, refuse(ReasonUnsupported, "ynf cannot change this file without changing more than asked, so nothing was saved: edit it by hand")
+	if err := readsAs(out, want); err != nil {
+		return nil, err
 	}
 
 	lost := lostComments(src, out)
@@ -219,12 +207,10 @@ func Edit(doc, base []byte, changes []Change) (*Edited, error) {
 	if err != nil {
 		return nil, err
 	}
-	if bad := newProblems(before, after, list, base != nil); len(bad) > 0 {
+	if bad := newProblems(before.Problems, after.Problems, list, base != nil); len(bad) > 0 {
 		return nil, refuseProblems(bad)
 	}
-	if len(lost) > 0 {
-		notices = append(notices, Problem{NoticeCommentLost, list[0].Path, "comments in what was replaced or removed are gone: " + strings.Join(lost, " | ")})
-	}
+	notices = append(notices, lostNotices(lost, list)...)
 	notices = append(notices, inheritanceNotices(before, after, list)...)
 	notices = append(notices, removalNotices(after, list, base != nil)...)
 	result := &Edited{Doc: out, Changed: !bytes.Equal(out, doc), Shown: after, Notices: notices}
@@ -233,6 +219,42 @@ func Edit(doc, base []byte, changes []Change) (*Edited, error) {
 	}
 	touchedOnly(after, list)
 	return result, nil
+}
+
+// applyChanges makes the changes to the file's text, and to want, its decoded form, which is what
+// the new text must then read as.
+func applyChanges(src []byte, want map[string]any, list []change) (out []byte, notices []Problem, err error) {
+	out = src
+	for _, c := range list {
+		done, err := applyExpected(want, c)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !done {
+			notices = append(notices, Problem{NoticeNothingToUnset, c.Path, "not set in the file, so there is nothing to unset"})
+			continue
+		}
+		if out, err = applyText(out, c); err != nil {
+			return nil, nil, err
+		}
+	}
+	return out, notices, nil
+}
+
+// readsAs refuses a new text that holds anything but what was asked for.
+func readsAs(out []byte, want any) error {
+	got, err := decodeAny(out)
+	if err != nil || !sameValue(got, want) {
+		return refuse(ReasonUnsupported, "ynf cannot change this file without changing more than asked, so nothing was saved: edit it by hand")
+	}
+	return nil
+}
+
+func lostNotices(lost []string, list []change) []Problem {
+	if len(lost) == 0 {
+		return nil
+	}
+	return []Problem{{NoticeCommentLost, list[0].Path, "comments in what was replaced or removed are gone: " + strings.Join(lost, " | ")}}
 }
 
 // editable is a file's text without its byte order mark and with LF line endings, and the way
@@ -362,9 +384,15 @@ func applyText(src []byte, c change) ([]byte, error) {
 	}
 	t := newText(src)
 	m := root.Content[0]
-	if lanes := mappingValue(m, "lanes"); lanes != nil && lanes.Kind == yaml.MappingNode && len(lanes.Content) > 0 && blockCollection(lanes) {
-		if n := lanes.Content[0].Column - 1; n > 0 {
-			t.step = n
+	// The file's indentation: that of its lanes, or of the first mapping or list it indents.
+	indented := []*yaml.Node{mappingValue(m, "lanes")}
+	for i := 1; i < len(m.Content); i += 2 {
+		indented = append(indented, m.Content[i])
+	}
+	for _, n := range indented {
+		if n != nil && blockCollection(n) && len(n.Content) > 0 && n.Column > 1 {
+			t.step = n.Column - 1
+			break
 		}
 	}
 	var parent *yaml.Node
@@ -431,7 +459,7 @@ func lostComments(before, after []byte) []string {
 // newProblems is what the changes bring in: a problem the file did not have, or a wrong value set.
 // Without the base file, a lane that was already incomplete may lack more, since what it lacks may
 // be in the configuration repository.
-func newProblems(before, after *Shown, list []change, hasBase bool) []Problem {
+func newProblems(before, after []Problem, list []change, hasBase bool) []Problem {
 	lacking := func(p Problem) bool { return p.Code == CodeMissing || p.Code == CodeNeedsOneOf }
 	laneOf := func(p Problem) string {
 		keys, _ := pointerKeys(p.Path)
@@ -441,14 +469,14 @@ func newProblems(before, after *Shown, list []change, hasBase bool) []Problem {
 		return keys[1]
 	}
 	had, incomplete := map[string]bool{}, map[string]bool{}
-	for _, p := range before.Problems {
+	for _, p := range before {
 		had[p.Code+" "+p.Path] = true
 		if lacking(p) {
 			incomplete[laneOf(p)] = true
 		}
 	}
 	var out []Problem
-	for _, p := range after.Problems {
+	for _, p := range after {
 		brought := !had[p.Code+" "+p.Path]
 		for _, c := range list {
 			// A value set where the file was already wrong must not be wrong itself.

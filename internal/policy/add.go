@@ -108,7 +108,7 @@ func Add(doc, base []byte, add NewLane) (*Edited, error) {
 		return nil, err
 	}
 	list := []change{{Change{Op: OpSet, Path: at}, []string{"lanes", add.Name}}}
-	if bad := newProblems(before, after, list, base != nil); len(bad) > 0 {
+	if bad := newProblems(before.Problems, after.Problems, list, base != nil); len(bad) > 0 {
 		return nil, refuseProblems(bad)
 	}
 	notices := []Problem{}
