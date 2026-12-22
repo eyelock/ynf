@@ -135,6 +135,18 @@ func TestLocalShowErrors(t *testing.T) {
 	}
 }
 
+func TestFactoryShowFileTitleAndDescription(t *testing.T) {
+	file := writeFile(t, "factory.yaml", "version: 1\ntitle: Docs\ndescription: Writes the docs\nrepos: [o/r]\n")
+	code, out, errs := runLocal(t, "factory", "show", "--file", file)
+	if code != 0 || !strings.Contains(out, `"Docs"`) || !strings.Contains(out, `"Writes the docs"`) {
+		t.Fatalf("%d %s %s", code, out, errs)
+	}
+	code, out, errs = runLocal(t, "factory", "show", "--file", file, "--format", "json")
+	if code != 0 || !strings.Contains(out, `"title": "Docs"`) || !strings.Contains(out, `"/description": "file"`) {
+		t.Fatalf("%d %s %s", code, out, errs)
+	}
+}
+
 func TestFactoryShowFileSchemaAndFeatures(t *testing.T) {
 	file := writeFile(t, "factory.yaml", "version: 1\nrepos: [o/r]\n")
 	code, out, errs := runLocal(t, "factory", "show", "--file", file, "--format", "json")

@@ -366,6 +366,24 @@ func TestShowAgreesWithLoad(t *testing.T) {
 	}
 }
 
+func TestShowFactoryTitleAndDescription(t *testing.T) {
+	s, err := ShowFactory([]byte("version: 1\ntitle: Docs\ndescription: Writes the docs\nrepos: [o/r]\n"))
+	if err != nil || !s.Complete || s.Sources["/title"] != SourceFile || s.Sources["/description"] != SourceFile {
+		t.Fatalf("%+v %v", s, err)
+	}
+	if set, _ := json.Marshal(s.Effective); !strings.Contains(string(set), `"title":"Docs"`) || !strings.Contains(string(set), `"description":"Writes the docs"`) {
+		t.Errorf("%s", set)
+	}
+	s, err = ShowFactory([]byte("version: 1\nrepos: [o/r]\n"))
+	if err != nil || !s.Complete || s.Sources["/title"] != "" || s.Sources["/description"] != "" {
+		t.Fatalf("%+v %v", s, err)
+	}
+	s, err = ShowFactory([]byte("version: 1\ntitle: 3\ndescription: [a]\nrepos: [o/r]\n"))
+	if err != nil || s.Complete || len(s.Problems) != 2 || s.Problems[0].Path != "/description" || s.Problems[1].Path != "/title" {
+		t.Fatalf("%+v %v", s, err)
+	}
+}
+
 func TestShowFactory(t *testing.T) {
 	s, err := ShowFactory([]byte("version: 1\nrepos: [o/r]\n"))
 	if err != nil || !s.Complete || s.Sources["/repos"] != SourceFile || len(s.NotChecked) == 0 {

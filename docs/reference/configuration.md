@@ -144,6 +144,9 @@ always read at its root, from its default branch. The factory folder holds:
 
 - `factory.yaml`, validated against [`docs/schema/factory.schema.json`](../schema/factory.schema.json):
   `version: 1`, the enrolled `repos`, and the `trackers` and `forges` the factory works with.
+  It may also give a `title` and a `description`, both text, which name the factory for a tool to
+  show (`ynf factory show --file` reports them). ynf does not act on them, and a file without them
+  behaves the same.
   A forge besides the default one, such as a GitHub Enterprise Server, is declared by name with
   `provider: github`, its `url` and the `token_env` holding ynf's token for it; its repositories
   are enrolled as `host/owner/name`, and everything about them (searches, clones, pushes, pull

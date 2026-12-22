@@ -286,6 +286,17 @@ lanes:
 	}
 }
 
+func TestLoadFactoryTitleAndDescription(t *testing.T) {
+	f, err := policy.LoadFactory([]byte("version: 1\ntitle: Docs\ndescription: |\n  Writes the docs.\nrepos: [o/r]\n"))
+	if err != nil || f.Title != "Docs" || f.Description != "Writes the docs.\n" {
+		t.Fatalf("%+v %v", f, err)
+	}
+	f, err = policy.LoadFactory([]byte("version: 1\nrepos: [o/r]\n"))
+	if err != nil || f.Title != "" || f.Description != "" {
+		t.Fatalf("%+v %v", f, err)
+	}
+}
+
 func TestLoadFactory(t *testing.T) {
 	f, err := policy.LoadFactory([]byte("version: 1\nrepos: [o/r, github.example.internal/example-org/x]\n" +
 		"forges:\n  ghe: {provider: github, url: https://github.example.internal, token_env: GHE_TOKEN}\n" +
