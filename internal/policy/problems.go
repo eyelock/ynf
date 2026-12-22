@@ -12,11 +12,82 @@ import (
 	"golang.org/x/text/message"
 )
 
-// Problem is one thing wrong with a file, or one thing not checked, at a JSON Pointer path. An
-// empty path is the file as a whole.
+// Problem is one thing wrong with a file, one thing not checked, or one note about a lane: a
+// stable code, a JSON Pointer path and a message for a person. An empty path is the file as a
+// whole. A client matches Code, never Message, which may change or be translated.
 type Problem struct {
+	Code    string `json:"code"`
 	Path    string `json:"path"`
 	Message string `json:"message"`
+}
+
+// The codes of problems. They are part of what ynf prints: only ever added to, and documented in
+// docs/reference/cli.md.
+const (
+	CodeMissing           = "missing"
+	CodeUnknownKey        = "unknown_key"
+	CodeWrongType         = "wrong_type"
+	CodeWrongValue        = "wrong_value"
+	CodeBadFormat         = "bad_format"
+	CodeOutOfRange        = "out_of_range"
+	CodeTooFew            = "too_few"
+	CodeDuplicate         = "duplicate"
+	CodeNotAllowed        = "not_allowed"
+	CodeBadName           = "bad_name"
+	CodeNeedsOneOf        = "needs_one_of"
+	CodeBadPin            = "bad_pin"
+	CodeUnresolvableFocus = "unresolvable_focus"
+	CodeNotAMapping       = "not_a_mapping"
+	CodeBaseNotAMapping   = "base_not_a_mapping"
+	CodeMultiDocument     = "multiple_documents"
+	CodeBaseMultiDocument = "base_multiple_documents"
+	CodeNotYAML           = "not_yaml"
+	CodeInvalid           = "invalid"
+)
+
+// The codes of what was not checked.
+const (
+	CodeBaseNotGiven         = "base_not_given"
+	CodePinnedRefNotRead     = "pinned_ref_not_read"
+	CodeHarnessNotRead       = "harness_not_read"
+	CodeServicesNotContacted = "services_not_contacted"
+)
+
+// The codes of notes on a lane.
+const (
+	CodeVendorNotSet = "vendor_not_set"
+	CodeRunnerNotSet = "runner_not_set"
+	CodeUsesAnchors  = "uses_anchors"
+)
+
+// Codes is every code ynf prints in problems, not_checked and notes.
+var Codes = []string{
+	CodeMissing, CodeUnknownKey, CodeWrongType, CodeWrongValue, CodeBadFormat, CodeOutOfRange, CodeTooFew,
+	CodeDuplicate, CodeNotAllowed, CodeBadName, CodeNeedsOneOf, CodeBadPin, CodeUnresolvableFocus,
+	CodeNotAMapping, CodeBaseNotAMapping, CodeMultiDocument, CodeBaseMultiDocument, CodeNotYAML, CodeInvalid,
+	CodeBaseNotGiven, CodePinnedRefNotRead, CodeHarnessNotRead, CodeServicesNotContacted,
+	CodeVendorNotSet, CodeRunnerNotSet, CodeUsesAnchors,
+}
+
+// codeFor is the code of a validator's complaint about one value.
+func codeFor(k jsonschema.ErrorKind) string {
+	switch k.(type) {
+	case *kind.Type:
+		return CodeWrongType
+	case *kind.Enum, *kind.Const:
+		return CodeWrongValue
+	case *kind.Pattern, *kind.Format:
+		return CodeBadFormat
+	case *kind.Minimum, *kind.Maximum, *kind.ExclusiveMinimum, *kind.ExclusiveMaximum:
+		return CodeOutOfRange
+	case *kind.MinLength, *kind.MinItems, *kind.MinProperties:
+		return CodeTooFew
+	case *kind.UniqueItems:
+		return CodeDuplicate
+	case *kind.Not:
+		return CodeNotAllowed
+	}
+	return CodeInvalid
 }
 
 // InvalidError is a file that breaks its schema or ynf's own rules for it: the message as a person
@@ -42,7 +113,7 @@ func Pointer(keys ...string) string {
 func schemaProblems(err error) []Problem {
 	var ve *jsonschema.ValidationError
 	if !errors.As(err, &ve) {
-		return []Problem{{Message: err.Error()}}
+		return []Problem{{Code: CodeInvalid, Message: err.Error()}}
 	}
 	out := walkProblems(ve, message.NewPrinter(language.English))
 	slices.SortStableFunc(out, func(a, b Problem) int { return strings.Compare(a.Path, b.Path) })
@@ -56,26 +127,26 @@ func walkProblems(e *jsonschema.ValidationError, p *message.Printer) []Problem {
 	case *kind.Required:
 		var out []Problem
 		for _, m := range k.Missing {
-			out = append(out, Problem{child(m), "required, and missing"})
+			out = append(out, Problem{CodeMissing, child(m), "required, and missing"})
 		}
 		return out
 	case *kind.AdditionalProperties:
 		var out []Problem
 		for _, name := range k.Properties {
-			out = append(out, Problem{child(name), "not a known setting"})
+			out = append(out, Problem{CodeUnknownKey, child(name), "not a known setting"})
 		}
 		return out
 	case *kind.FalseSchema:
-		return []Problem{{at, "not allowed here"}}
+		return []Problem{{CodeNotAllowed, at, "not allowed here"}}
 	case *kind.PropertyNames:
-		return []Problem{{child(k.Property), "not a usable name"}}
+		return []Problem{{CodeBadName, child(k.Property), "not a usable name"}}
 	case *kind.OneOf, *kind.AnyOf:
 		if len(e.Causes) > 0 {
 			return closest(e, p)
 		}
 	}
 	if len(e.Causes) == 0 {
-		return []Problem{{at, e.ErrorKind.LocalizedString(p)}}
+		return []Problem{{codeFor(e.ErrorKind), at, e.ErrorKind.LocalizedString(p)}}
 	}
 	var out []Problem
 	for _, c := range e.Causes {
@@ -105,7 +176,7 @@ func closest(e *jsonschema.ValidationError, p *message.Printer) []Problem {
 		}
 	}
 	if len(needs) == len(e.Causes) && len(needs) > 1 {
-		return []Problem{{Pointer(e.InstanceLocation...), "needs one of: " + strings.Join(needs, "; ")}}
+		return []Problem{{CodeNeedsOneOf, Pointer(e.InstanceLocation...), "needs one of: " + strings.Join(needs, "; ")}}
 	}
 	return best
 }

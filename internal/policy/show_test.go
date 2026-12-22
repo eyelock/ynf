@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math/rand/v2"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -59,6 +60,22 @@ func mustShow(t *testing.T, doc, base string) *Shown {
 	return s
 }
 
+func noteCodes(l *ShownLane) []string {
+	var out []string
+	for _, n := range l.Notes {
+		out = append(out, n.Code)
+	}
+	return out
+}
+
+func codes(problems []Problem) []string {
+	var out []string
+	for _, p := range problems {
+		out = append(out, p.Code)
+	}
+	return out
+}
+
 // everyLeafHasASource fails when a value in effective has no source, or a source names no value.
 func everyLeafHasASource(t *testing.T, l *ShownLane) {
 	t.Helper()
@@ -106,7 +123,7 @@ func TestShowSaysWhereEachValueComesFrom(t *testing.T) {
 	if s.Complete || len(s.Problems) == 0 {
 		t.Errorf("unknown keys are problems: %+v", s.Problems)
 	}
-	if !slices.Contains(l.Notes, NoVendorNote) || l.Sources["/run/ynh/vendor"] != "" {
+	if !slices.Equal(noteCodes(l), []string{CodeRunnerNotSet, CodeVendorNotSet}) || l.Sources["/run/ynh/vendor"] != "" {
 		t.Errorf("a lane with no vendor: %v", l.Notes)
 	}
 	if !strings.Contains(NoVendorNote, "ynf passes no --backend") || !strings.Contains(NoVendorNote, "starts claude") {
@@ -153,7 +170,7 @@ func TestShowAnOverrideFileWithAndWithoutItsBase(t *testing.T) {
 	if set, _ := json.Marshal(l.Set); string(set) != `{"enabled":false}` {
 		t.Errorf("set is what the file says: %s", set)
 	}
-	if !l.InFile || !l.InBase || l.Effective["enabled"] != false {
+	if !l.InFile || l.InBase == nil || !*l.InBase || l.Effective["enabled"] != false {
 		t.Errorf("%+v", l)
 	}
 	// A lane only the base declares is shown, with nothing set.
@@ -206,14 +223,16 @@ func TestShowABrokenFile(t *testing.T) {
 
 func TestProblemsNameTheSetting(t *testing.T) {
 	for doc, want := range map[string]Problem{
-		"{converged: {retry: 2}}":                  {"/lanes/x/when/converged/then", "required, and missing"},
-		"{converged: open_prr}":                    {"/lanes/x/when/converged", "value must be one of"},
-		"{converged: open_pr, a~b/c: escalate}":    {"/lanes/x/when/a~0b~1c", "not a known setting"},
-		"{converged: open_pr, no_ci: {retry: 1}}":  {"/lanes/x/when/no_ci/then", "required"},
-		"{converged: open_pr, ci_failed: [retry]}": {"/lanes/x/when/ci_failed", "value must be one of"},
+		"{converged: {retry: 2}}":                  {CodeMissing, "/lanes/x/when/converged/then", "required, and missing"},
+		"{converged: open_prr}":                    {CodeWrongValue, "/lanes/x/when/converged", "value must be one of"},
+		"{converged: open_pr, a~b/c: escalate}":    {CodeUnknownKey, "/lanes/x/when/a~0b~1c", "not a known setting"},
+		"{converged: open_pr, no_ci: {retry: 1}}":  {CodeMissing, "/lanes/x/when/no_ci/then", "required"},
+		"{converged: open_pr, ci_failed: [retry]}": {CodeWrongValue, "/lanes/x/when/ci_failed", "value must be one of"},
 	} {
 		s := mustShow(t, "version: 1\nlanes:\n  x: {kind: originate, intake: [{github.search: q, every: 1m}], run: {command: {argv: [a]}}, when: "+doc+"}\n", "")
-		if !slices.ContainsFunc(s.Problems, func(p Problem) bool { return p.Path == want.Path && strings.HasPrefix(p.Message, want.Message) }) {
+		if !slices.ContainsFunc(s.Problems, func(p Problem) bool {
+			return p.Code == want.Code && p.Path == want.Path && strings.HasPrefix(p.Message, want.Message)
+		}) {
 			t.Errorf("%s: %+v", doc, s.Problems)
 		}
 	}
@@ -358,5 +377,107 @@ func TestShowFactory(t *testing.T) {
 	var y *YAMLError
 	if _, err := ShowFactory([]byte("a: [")); !errors.As(err, &y) || y.Unwrap() == nil || y.Error() == "" {
 		t.Error(err)
+	}
+}
+
+// Every value a schema refuses is named by a code a client can match.
+func TestProblemCodes(t *testing.T) {
+	lane := func(extra string) string {
+		return "version: 1\nlanes:\n  x:\n    kind: originate\n    intake: [{github.search: q, every: 1m}]\n    run: {command: {argv: [a]}}\n    when: {converged: open_pr}\n" + extra
+	}
+	for extra, want := range map[string]string{
+		"    attempts: two\n":                    CodeWrongType,
+		"    attempts: 99\n":                     CodeOutOfRange,
+		"    retention: soon\n":                  CodeBadFormat,
+		"    pr: {allowed_paths: ['']}\n":        CodeTooFew,
+		"    labels: {on_done: {add: [a, a]}}\n": CodeDuplicate,
+		"    run2: 1\n":                          CodeUnknownKey,
+		"  Bad: {}\n":                            CodeBadName,
+		"  y: {kind: originate, run: {runner: command, ynh: {harness: '.', telemetry_relay: true}, command: {argv: [a]}}, intake: [{github.search: q, every: 1m}], when: {converged: open_pr}}\n": CodeNotAllowed,
+	} {
+		if got := codes(mustShow(t, lane(extra), "").Problems); !slices.Contains(got, want) {
+			t.Errorf("%q: %v, want %s", extra, got, want)
+		}
+	}
+	for doc, want := range map[string]string{
+		"version: 2\nlanes: {x: {}}\n": CodeWrongValue,
+		"version: 1\nlanes: {x: {kind: originate, run: {}, intake: [{github.search: q, every: 1m}], when: {converged: open_pr}}}\n":                                                     CodeNeedsOneOf,
+		"version: 1\nlanes: {x: {kind: originate, run: {ynh: {harness: 'github.com/o/r@a b'}}, intake: [{github.search: q, every: 1m}], when: {converged: open_pr}}}\n":                 CodeBadPin,
+		"version: 1\nlanes: {x: {kind: originate, executor: process, run: {ynh: {harness: 'a@1.0', focus: f}}, intake: [{github.search: q, every: 1m}], when: {converged: open_pr}}}\n": CodeUnresolvableFocus,
+		"version: 1\nlanes: {}\n---\nversion: 1\n": CodeMultiDocument,
+		"version: 1\nlanes: {}\n---\n[":            CodeMultiDocument,
+	} {
+		if got := codes(mustShow(t, doc, "").Problems); !slices.Contains(got, want) {
+			t.Errorf("%q: %v, want %s", doc, got, want)
+		}
+	}
+	for _, c := range []struct{ file, base, want string }{
+		{"[1]", showBase, CodeNotAMapping},
+		{override, "[1]", CodeBaseNotAMapping},
+		{override, showBase + "---\na: 1\n", CodeBaseMultiDocument},
+	} {
+		if got := codes(mustShow(t, c.file, c.base).Problems); !slices.Contains(got, c.want) {
+			t.Errorf("%v, want %s", got, c.want)
+		}
+	}
+	f, err := ShowFactory([]byte("version: 1\nrepos: [o/r]\n---\na: 1\n"))
+	if err != nil || !slices.Equal(codes(f.Problems), []string{CodeMultiDocument}) || f.Complete || f.NotChecked[0].Code != CodeServicesNotContacted {
+		t.Errorf("%+v %v", f, err)
+	}
+}
+
+func TestShowNotesWhatCannotBeEditedOrIsLeftToTheRun(t *testing.T) {
+	s := mustShow(t, `version: 1
+x-none: 1
+lanes:
+  anchored: &a {kind: originate, run: {runner: command, command: {argv: [a]}}}
+  alias: *a
+  merged: {<<: *a, enabled: false}
+  inner: {when: {converged: &c open_pr}}
+  plain: {run: {command: {argv: [a]}}}
+  named: {run: {runner: command, command: {argv: [a]}}}
+  nothing: null
+`, "")
+	for name, want := range map[string][]string{
+		"anchored": {CodeUsesAnchors}, "alias": {CodeUsesAnchors}, "merged": {CodeUsesAnchors}, "inner": {CodeUsesAnchors},
+		"plain": {CodeRunnerNotSet}, "named": nil,
+	} {
+		if got := noteCodes(s.Lanes[name]); !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", name, got, want)
+		}
+	}
+	// A lane written as null gives set: null and no effective.
+	if l := s.Lanes["nothing"]; l.Set != nil || l.Effective != nil {
+		t.Errorf("%+v", l)
+	}
+	for _, n := range s.Lanes["plain"].Notes {
+		if n.Path != "/lanes/plain/run/runner" || n.Message != NoRunnerNote {
+			t.Errorf("%+v", n)
+		}
+	}
+	// in_base is absent without a base, and false for a lane the base does not have.
+	for base, want := range map[string]string{"": `{"in_file":true,"set"`, showBase: `{"in_file":true,"in_base":false,"set"`} {
+		b, _ := json.Marshal(mustShow(t, "version: 1\nlanes: {x: null}\n", base).Lanes["x"])
+		if !strings.HasPrefix(string(b), want) {
+			t.Errorf("%s", b)
+		}
+	}
+}
+
+// Every code is documented, and no code is written twice.
+func TestCodesAreDocumented(t *testing.T) {
+	doc, err := os.ReadFile("../../docs/reference/cli.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, c := range Codes {
+		if seen[c] {
+			t.Errorf("%s twice", c)
+		}
+		seen[c] = true
+		if !strings.Contains(string(doc), "| `"+c+"` |") {
+			t.Errorf("docs/reference/cli.md does not describe %s", c)
+		}
 	}
 }

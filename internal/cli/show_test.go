@@ -41,7 +41,7 @@ func TestLanesShowFile(t *testing.T) {
 		Lanes                   map[string]struct {
 			Set, Effective map[string]any
 			Sources        map[string]string
-			Notes          []string
+			Notes          []map[string]string
 		}
 		Problems   []map[string]string
 		NotChecked []map[string]string `json:"not_checked"`
@@ -61,13 +61,13 @@ func TestLanesShowFile(t *testing.T) {
 	}
 	// --format and the lane may come after the flags.
 	over := read("lanes", "show", "--file="+file, "shared", "--base", base, "--format", "json")
-	if len(over.Lanes) != 1 || over.Lanes["shared"].Sources["/kind"] != "config-lane" || over.Base != base || len(over.Lanes["shared"].Notes) != 1 {
+	if len(over.Lanes) != 1 || over.Lanes["shared"].Sources["/kind"] != "config-lane" || over.Base != base || len(over.Lanes["shared"].Notes) != 2 {
 		t.Fatalf("%+v", over)
 	}
 	if over.Fingerprint != alone.Fingerprint {
 		t.Error("the fingerprint is of --file only")
 	}
-	if len(over.NotChecked) != 1 || over.NotChecked[0]["path"] != "/lanes/shared/run/ynh/harness" {
+	if len(over.NotChecked) != 1 || over.NotChecked[0]["path"] != "/lanes/shared/run/ynh/harness" || over.NotChecked[0]["code"] != "pinned_ref_not_read" {
 		t.Errorf("%+v", over.NotChecked)
 	}
 
@@ -86,28 +86,29 @@ func TestLocalShowErrors(t *testing.T) {
 		args   []string
 		code   int
 		reason string
+		input  string
 	}{
-		{[]string{"lanes", "show", "--file", "nope"}, ExitPolicy, "unreadable"},
-		{[]string{"lanes", "show", "--file", ok, "--base", "nope"}, ExitPolicy, "unreadable"},
-		{[]string{"lanes", "show", "--file", bad}, ExitPolicy, "not_yaml"},
-		{[]string{"lanes", "show", "--file", ok, "--base", bad}, ExitPolicy, "not_yaml"},
-		{[]string{"lanes", "show", "--file", ok, "b"}, ExitPolicy, "no_such_lane"},
-		{[]string{"lanes", "validate", "--file", ok}, ExitPolicy, "invalid"},
-		{[]string{"factory", "show", "--file", "nope"}, ExitPolicy, "unreadable"},
-		{[]string{"factory", "show", "--file", bad}, ExitPolicy, "not_yaml"},
-		{[]string{"lanes", "show", "--file", ok, "a", "b"}, ExitUsage, ""},
-		{[]string{"lanes", "show", "--file", ok, "--repo", "o/r"}, ExitUsage, ""},
-		{[]string{"lanes", "show", "--file", ""}, ExitUsage, ""},
-		{[]string{"lanes", "show", "--base", ok}, ExitUsage, ""},
-		{[]string{"lanes", "show", "--file", ok, "--base", ""}, ExitUsage, ""},
-		{[]string{"lanes", "show", "--nope"}, ExitUsage, ""},
-		{[]string{"factory"}, ExitUsage, ""},
-		{[]string{"factory", "show"}, ExitUsage, ""},
-		{[]string{"factory", "show", "--nope"}, ExitUsage, ""},
-		{[]string{"schema"}, ExitUsage, ""},
-		{[]string{"schema", "config"}, ExitUsage, ""},
-		{[]string{"schema", "--nope"}, ExitUsage, ""},
-		{[]string{"version", "--nope"}, ExitUsage, ""},
+		{[]string{"lanes", "show", "--file", "nope"}, ExitPolicy, "unreadable", "file"},
+		{[]string{"lanes", "show", "--file", ok, "--base", "nope"}, ExitPolicy, "unreadable", "base"},
+		{[]string{"lanes", "show", "--file", bad}, ExitPolicy, "not_yaml", "file"},
+		{[]string{"lanes", "show", "--file", ok, "--base", bad}, ExitPolicy, "not_yaml", "base"},
+		{[]string{"lanes", "show", "--file", ok, "b"}, ExitPolicy, "no_such_lane", ""},
+		{[]string{"lanes", "validate", "--file", ok}, ExitPolicy, "invalid", ""},
+		{[]string{"factory", "show", "--file", "nope"}, ExitPolicy, "unreadable", "file"},
+		{[]string{"factory", "show", "--file", bad}, ExitPolicy, "not_yaml", "file"},
+		{[]string{"lanes", "show", "--file", ok, "a", "b"}, ExitUsage, "", ""},
+		{[]string{"lanes", "show", "--file", ok, "--repo", "o/r"}, ExitUsage, "", ""},
+		{[]string{"lanes", "show", "--file", ""}, ExitUsage, "", ""},
+		{[]string{"lanes", "show", "--base", ok}, ExitUsage, "", ""},
+		{[]string{"lanes", "show", "--file", ok, "--base", ""}, ExitUsage, "", ""},
+		{[]string{"lanes", "show", "--nope"}, ExitUsage, "", ""},
+		{[]string{"factory"}, ExitUsage, "", ""},
+		{[]string{"factory", "show"}, ExitUsage, "", ""},
+		{[]string{"factory", "show", "--nope"}, ExitUsage, "", ""},
+		{[]string{"schema"}, ExitUsage, "", ""},
+		{[]string{"schema", "config"}, ExitUsage, "", ""},
+		{[]string{"schema", "--nope"}, ExitUsage, "", ""},
+		{[]string{"version", "--nope"}, ExitUsage, "", ""},
 	} {
 		code, out, errs := runLocal(t, append([]string{"--format", "json"}, c.args...)...)
 		var got struct {
@@ -115,11 +116,18 @@ func TestLocalShowErrors(t *testing.T) {
 				Code     int
 				Message  string
 				Reason   string
+				Input    string
 				Problems []map[string]string
 			}
 		}
 		if code != c.code || json.Unmarshal([]byte(out), &got) != nil || got.Error.Code != c.code || got.Error.Reason != c.reason || got.Error.Message == "" {
 			t.Errorf("%v: %d %s %s", c.args, code, out, errs)
+		}
+		if got.Error.Input != c.input {
+			t.Errorf("%v: input %q, want %q", c.args, got.Error.Input, c.input)
+		}
+		if c.reason == "not_yaml" && (len(got.Error.Problems) != 1 || got.Error.Problems[0]["code"] != "not_yaml") {
+			t.Errorf("%v: %s", c.args, out)
 		}
 		if c.reason == "invalid" && (len(got.Error.Problems) == 0 || got.Error.Problems[0]["path"] == "") {
 			t.Errorf("%v: no problems: %s", c.args, out)

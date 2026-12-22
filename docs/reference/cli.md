@@ -74,18 +74,18 @@ problems, so that a broken file can still be seen and mended.
 | `complete` | `true` when the file, laid over `--base` when given, has no problem. A file that only overrides a configuration repository's lanes is not complete alone. |
 | `defaults` | The file's own `defaults` block, as written. Left out when there is none. |
 | `lanes` | Every lane either file declares, or the one asked for, by name. |
-| `problems` | `{path, message}` for each thing the schema or ynf's harness rules refuse. |
-| `not_checked` | `{path, message}` for what these files alone cannot say: the configuration repository's lanes when `--base` is not given, and what a lane's harness holds. |
+| `problems` | [Findings](#findings): each thing the schema or ynf's harness rules refuse, and a file that holds more than one YAML document. |
+| `not_checked` | [Findings](#findings): what these files alone cannot say, such as the configuration repository's lanes when `--base` is not given, and what a lane's harness holds. |
 
 Each lane has:
 
 | Field | Meaning |
 |---|---|
-| `in_file`, `in_base` | Which files declare it. `in_base` is left out when false. |
-| `set` | Exactly what `--file` says for the lane, settings ynf does not know included. `{}` for a lane only the base declares. |
+| `in_file`, `in_base` | Which files declare it. `in_base` is left out when `--base` is not given. |
+| `set` | Exactly what `--file` says for the lane, settings ynf does not know included. `{}` for a lane only the base declares. A lane written as `null` gives `set: null` and no `effective`. |
 | `effective` | The lane with the base file, both `defaults` blocks and ynf's built-in values applied. For a lane with problems, it is what the same rules give from what is there. Left out for a lane that is not a mapping. |
 | `sources` | Where each leaf of `effective` came from, keyed by JSON Pointer within the lane. A list is one leaf, and so is an empty mapping. |
-| `notes` | Things a value alone does not say. |
+| `notes` | [Findings](#findings) for things a value alone does not say. |
 
 | Source | The value is from |
 |---|---|
@@ -105,8 +105,51 @@ A lane with a `run.ynh` block and no `run.ynh.vendor` has no vendor in `effectiv
 claude's API host is allowed; the lane's `notes` say so.
 
 `factory show --file` prints `file`, `fingerprint`, `complete`, `set`, `effective`, `sources`,
-`problems` and `not_checked`. A `factory.yaml` inherits nothing and ynf adds nothing to it, so
+`problems` and `not_checked`, the last two as [findings](#findings). A `factory.yaml` inherits nothing and ynf adds nothing to it, so
 `effective` is `set`, and every source is `file`.
+
+### Findings
+
+Every entry of `notes`, `not_checked` and `problems`, here and in an error, is
+`{"code": …, "path": …, "message": …}`. `code` is stable: it is only ever added to, so match on it,
+never on `message`, which is English for a person and may change. `path` is a
+[JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) from the root of the file, such as
+`/lanes/tidy/when`, and empty for the file as a whole.
+
+| Problem `code` | The setting at `path` |
+|---|---|
+| `missing` | is required and not there. In a file that only overrides a configuration repository's lanes, seen without `--base`, this tells an override from a wrong lane. |
+| `unknown_key` | is not one ynf knows. |
+| `wrong_type` | is the wrong kind of value, such as a word where a number goes. |
+| `wrong_value` | is not one of the values allowed. |
+| `bad_format` | is not written as it must be, such as a duration or a host. |
+| `out_of_range` | is a number below or above what is allowed. |
+| `too_few` | is an empty string, or a list or mapping with too few entries. |
+| `duplicate` | is a list that repeats an entry. |
+| `not_allowed` | may not be set here. |
+| `bad_name` | is not a usable name, such as a lane name. |
+| `needs_one_of` | lacks one of several settings, any of which would do. |
+| `bad_pin` | is a harness that looks pinned from a repository and is not usable as a pin. |
+| `unresolvable_focus` | is a focus of a harness ynf cannot read. |
+| `not_a_mapping` | `--file` is not a mapping, so it cannot be laid over `--base`. |
+| `base_not_a_mapping` | `--base` is not a mapping, so nothing can be laid over it. |
+| `multiple_documents` | the file holds more than one YAML document. ynf reads only the first, and cannot edit the file. |
+| `base_multiple_documents` | the same, of the `--base` file. |
+| `not_yaml` | the file is not YAML; only in an [error](#exit-codes). |
+| `invalid` | is wrong in a way with no code of its own. |
+
+| `not_checked` `code` | Not looked at |
+|---|---|
+| `base_not_given` | the configuration repository's lanes: `--base` was not given. |
+| `pinned_ref_not_read` | the pinned harness's ref, which needs the network. |
+| `harness_not_read` | what the lane's harness holds: its includes, focus and budgets. |
+| `services_not_contacted` | the enrolled repositories, trackers and forges, and their tokens (`factory show`). |
+
+| Note `code` | The lane |
+|---|---|
+| `vendor_not_set` | names no `run.ynh.vendor`: ynf passes no `--backend`, so `claude` starts. |
+| `runner_not_set` | names no `run.runner`: ynf chooses when the lane runs. |
+| `uses_anchors` | is written with YAML anchors, aliases or merge keys, so it cannot be edited by ynf: open the file. |
 
 ## Features
 
@@ -137,9 +180,8 @@ Every decision (`decided`: item, event, state, reason), every run (`run started`
 
 With `--format json`, an error is `{"error": {"code": <exit code>, "message": "..."}}` on stdout.
 An error that ynf can name also has a `reason`, which does not change between versions, and may
-have `problems`, a list of `{"path": …, "message": …}` in which `path` is a
-[JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) into the file (empty for the file as a
-whole):
+have `problems`, a list of [findings](#findings). When a file given to the command cannot be taken
+(`unreadable`, `not_yaml`), `input` says which: `file` or `base`.
 
 | `reason` | Means | Exit code |
 |---|---|---|

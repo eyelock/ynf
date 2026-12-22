@@ -20,7 +20,9 @@ var features = []string{"lanes-show-file", "factory-show-file", "schema"}
 
 // reasonedError carries a stable reason name, and the problems behind it, beside an error.
 type reasonedError struct {
-	reason   string
+	reason string
+	// input is which file a command could not take, "file" or "base"; empty when not about one.
+	input    string
 	problems []policy.Problem
 	err      error
 }
@@ -37,6 +39,9 @@ func errorBody(code int, err error) map[string]any {
 	switch {
 	case errors.As(err, &r):
 		body["reason"] = r.reason
+		if r.input != "" {
+			body["input"] = r.input
+		}
 		if len(r.problems) > 0 {
 			body["problems"] = r.problems
 		}
@@ -83,17 +88,18 @@ func readsLocalFile(cmd string, rest []string) bool {
 }
 
 // readInput reads a file named on the command line.
-func readInput(path string) ([]byte, error) {
+func readInput(input, path string) ([]byte, error) {
 	doc, err := os.ReadFile(path)
 	if err != nil {
-		return nil, withCode(ExitPolicy, reasonedError{reason: "unreadable", err: err})
+		return nil, withCode(ExitPolicy, reasonedError{reason: "unreadable", input: input, err: err})
 	}
 	return doc, nil
 }
 
-func notYAML(path string, err error) error {
-	return withCode(ExitPolicy, reasonedError{reason: "not_yaml", problems: []policy.Problem{{Message: err.Error()}},
-		err: fmt.Errorf("%s: %w", path, err)})
+func notYAML(input, path string, err error) error {
+	return withCode(ExitPolicy, reasonedError{reason: "not_yaml", input: input,
+		problems: []policy.Problem{{Code: policy.CodeNotYAML, Message: err.Error()}},
+		err:      fmt.Errorf("%s: %w", path, err)})
 }
 
 type shownFile struct {
@@ -107,13 +113,13 @@ func (a *app) lanesShowFile(file, base string, args []string) error {
 	if len(args) > 1 {
 		return withCode(ExitUsage, errors.New("lanes show --file takes at most one lane"))
 	}
-	doc, err := readInput(file)
+	doc, err := readInput("file", file)
 	if err != nil {
 		return err
 	}
 	var under []byte
 	if base != "" {
-		if under, err = readInput(base); err != nil {
+		if under, err = readInput("base", base); err != nil {
 			return err
 		}
 	}
@@ -121,9 +127,9 @@ func (a *app) lanesShowFile(file, base string, args []string) error {
 	if err != nil {
 		var y *policy.YAMLError
 		if errors.As(err, &y) && y.Base {
-			return notYAML(base, err)
+			return notYAML("base", base, err)
 		}
-		return notYAML(file, err)
+		return notYAML("file", file, err)
 	}
 	if len(args) == 1 {
 		l, ok := s.Lanes[args[0]]
@@ -147,7 +153,7 @@ func (a *app) lanesShowFile(file, base string, args []string) error {
 			fmt.Fprintf(&b, "  %-32s %-24s %s\n", p, jsonText(at(l.Effective, p)), l.Sources[p])
 		}
 		for _, n := range l.Notes {
-			fmt.Fprintf(&b, "  note: %s\n", n)
+			fmt.Fprintf(&b, "  note: %s\n", n.Message)
 		}
 	}
 	writeFindings(&b, s.Problems, s.NotChecked)
@@ -168,13 +174,13 @@ func (a *app) factoryCmd(args []string) error {
 	if *file == "" || len(rest) > 0 {
 		return withCode(ExitUsage, errors.New("factory show --file <path>"))
 	}
-	doc, err := readInput(*file)
+	doc, err := readInput("file", *file)
 	if err != nil {
 		return err
 	}
 	s, err := policy.ShowFactory(doc)
 	if err != nil {
-		return notYAML(*file, err)
+		return notYAML("file", *file, err)
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s  %s\n\n", *file, s.Fingerprint)

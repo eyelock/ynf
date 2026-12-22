@@ -25,9 +25,17 @@ const (
 	SourceFile           = "file"            // factory.yaml, which inherits nothing
 )
 
-// NoVendorNote is what Show says of a ynh lane that names no vendor.
-const NoVendorNote = "run.ynh.vendor is not set: ynf passes no --backend, so ynh agent run starts claude, " +
-	"whatever the harness's default_vendor says, and claude's API host is allowed."
+// What Show says of a lane in its notes.
+const (
+	// NoVendorNote is said of a ynh lane that names no vendor.
+	NoVendorNote = "run.ynh.vendor is not set: ynf passes no --backend, so ynh agent run starts claude, " +
+		"whatever the harness's default_vendor says, and claude's API host is allowed."
+	// NoRunnerNote is said of a lane that names no runner.
+	NoRunnerNote = "run.runner is not set: ynf chooses when the lane runs, ynh when the lane has a ynh block " +
+		"and ynh is detected on the host, else its command block."
+	// AnchorsNote is said of a lane the file writes with anchors, aliases or merge keys.
+	AnchorsNote = "the lane uses anchors, aliases or merge keys, so it cannot be edited here: open the file"
+)
 
 // YAMLError is a file that is not YAML, so there is nothing to show.
 type YAMLError struct {
@@ -55,16 +63,17 @@ type Shown struct {
 
 // ShownLane is one lane.
 type ShownLane struct {
-	// InFile and InBase say which files declare the lane.
-	InFile bool `json:"in_file"`
-	InBase bool `json:"in_base,omitempty"`
+	// InFile and InBase say which files declare the lane. InBase is absent when no base file
+	// was given.
+	InFile bool  `json:"in_file"`
+	InBase *bool `json:"in_base,omitempty"`
 	// Set is exactly what the file says for the lane, unknown keys included.
 	Set any `json:"set"`
 	// Effective is the lane with everything applied, and Sources says where each leaf of it came
 	// from, by JSON Pointer within the lane; a list is one leaf.
 	Effective map[string]any    `json:"effective,omitempty"`
 	Sources   map[string]string `json:"sources,omitempty"`
-	Notes     []string          `json:"notes,omitempty"`
+	Notes     []Problem         `json:"notes,omitempty"`
 }
 
 // Fingerprint identifies a file's contents.
@@ -94,12 +103,22 @@ func Show(doc, base []byte) (*Shown, error) {
 	if base != nil {
 		// As the engine reads the two, and refuses them: each must be a mapping.
 		if whole, err = MergeLanes(base, doc); err != nil {
-			s.Problems = append(s.Problems, Problem{Message: err.Error()})
+			code := CodeNotAMapping
+			if _, ok := cfg.(map[string]any); cfg != nil && !ok {
+				code = CodeBaseNotAMapping
+			}
+			s.Problems = append(s.Problems, Problem{Code: code, Message: err.Error()})
 			whole = nil
 		}
 	}
 	if whole != nil {
 		s.Problems = append(s.Problems, laneProblems(whole)...)
+	}
+	if manyDocuments(doc) {
+		s.Problems = append(s.Problems, Problem{Code: CodeMultiDocument, Message: multiDocumentMessage})
+	}
+	if base != nil && manyDocuments(base) {
+		s.Problems = append(s.Problems, Problem{Code: CodeBaseMultiDocument, Message: "the base file " + multiDocumentMessage[len("the file "):]})
 	}
 	s.Complete = len(s.Problems) == 0
 
@@ -113,14 +132,24 @@ func Show(doc, base []byte) (*Shown, error) {
 	for n := range cfgLanes {
 		names[n] = true
 	}
+	anchored := anchoredLanes(doc, ownLanes)
 	for _, name := range slices.Sorted(maps.Keys(names)) {
 		set, inFile := ownLanes[name]
-		_, inBase := cfgLanes[name]
-		l := &ShownLane{InFile: inFile, InBase: inBase, Set: set}
+		l := &ShownLane{InFile: inFile, Set: set}
+		if base != nil {
+			_, inBase := cfgLanes[name]
+			l.InBase = &inBase
+		}
 		if !inFile {
 			l.Set = map[string]any{}
 		}
 		s.Lanes[name] = l
+		note := func(code, message string, keys ...string) {
+			l.Notes = append(l.Notes, Problem{code, Pointer(append([]string{"lanes", name}, keys...)...), message})
+		}
+		if inFile && anchored[name] {
+			note(CodeUsesAnchors, AnchorsNote)
+		}
 		// The merged lane: the file's value wins, unless both are mappings.
 		merged, ok := merge(cfgLanes, ownLanes)[name].(map[string]any)
 		if !ok {
@@ -129,10 +158,13 @@ func Show(doc, base []byte) (*Shown, error) {
 		lane := layers{merged, asMap(set), SourceLane, SourceConfigLane}
 		l.Effective, l.Sources = effective(lane, defaults)
 		run := asMap(l.Effective["run"])
+		if r := asMap(merged["run"]); r != nil && empty(r["runner"]) {
+			note(CodeRunnerNotSet, NoRunnerNote, "run", "runner")
+		}
 		if y, ok := run["ynh"].(map[string]any); ok && run["runner"] != "command" && empty(y["vendor"]) {
 			delete(y, "vendor")
 			delete(l.Sources, Pointer("run", "ynh", "vendor"))
-			l.Notes = append(l.Notes, NoVendorNote)
+			note(CodeVendorNotSet, NoVendorNote, "run", "ynh", "vendor")
 		}
 	}
 	s.NotChecked = notChecked(s, base != nil)
@@ -157,13 +189,13 @@ func laneProblems(doc []byte) []Problem {
 	if errors.As(err, &bad) {
 		return bad.Problems
 	}
-	return []Problem{{Message: err.Error()}}
+	return []Problem{{Code: CodeInvalid, Message: err.Error()}}
 }
 
 func notChecked(s *Shown, hasBase bool) []Problem {
 	out := []Problem{}
 	if !hasBase {
-		out = append(out, Problem{Message: "the configuration repository's lanes were not given (--base): what they set is not shown, " +
+		out = append(out, Problem{Code: CodeBaseNotGiven, Message: "the configuration repository's lanes were not given (--base): what they set is not shown, " +
 			"so a value shown as from this file's defaults or built in may differ, and a lane that only overrides one there is incomplete here"})
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.Lanes)) {
@@ -173,9 +205,9 @@ func notChecked(s *Shown, hasBase bool) []Problem {
 		}
 		path := Pointer("lanes", name, "run", "ynh", "harness")
 		if _, isPin, err := ParsePin(h); isPin && err == nil {
-			out = append(out, Problem{path, "the pinned ref is not read from its repository (needs the network)"})
+			out = append(out, Problem{CodePinnedRefNotRead, path, "the pinned ref is not read from its repository (needs the network)"})
 		} else if err == nil {
-			out = append(out, Problem{path, "the harness is not read: its includes, focus and budgets are not checked"})
+			out = append(out, Problem{CodeHarnessNotRead, path, "the harness is not read: its includes, focus and budgets are not checked"})
 		}
 	}
 	return out
@@ -444,15 +476,18 @@ func ShowFactory(doc []byte) (*ShownFactory, error) {
 		return nil, &YAMLError{Err: err}
 	}
 	s := &ShownFactory{Fingerprint: Fingerprint(doc), Set: v, Effective: v, Sources: map[string]string{}, Problems: []Problem{},
-		NotChecked: []Problem{{Message: "the enrolled repositories, trackers and forges are not contacted, and their tokens are not read"}}}
+		NotChecked: []Problem{{Code: CodeServicesNotContacted, Message: "the enrolled repositories, trackers and forges are not contacted, and their tokens are not read"}}}
 	walk(asMap(v), nil, func(keys []string) { s.Sources[Pointer(keys...)] = SourceFile })
 	if _, err := LoadFactory(doc); err != nil {
 		var bad *InvalidError
 		if errors.As(err, &bad) {
 			s.Problems = bad.Problems
 		} else {
-			s.Problems = []Problem{{Message: err.Error()}}
+			s.Problems = []Problem{{Code: CodeInvalid, Message: err.Error()}}
 		}
+	}
+	if manyDocuments(doc) {
+		s.Problems = append(s.Problems, Problem{Code: CodeMultiDocument, Message: multiDocumentMessage})
 	}
 	s.Complete = len(s.Problems) == 0
 	return s, nil
