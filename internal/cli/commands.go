@@ -228,11 +228,15 @@ func (a *app) memoryLine() (string, bool) {
 
 func (a *app) lanesCmd(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return withCode(ExitUsage, errors.New("lanes validate|show|edit|set|unset|remove"))
+		return withCode(ExitUsage, errors.New("lanes validate|show|edit|set|unset|remove|add|starters"))
 	}
 	switch args[0] {
 	case "edit", "set", "unset", "remove":
 		return a.lanesEdit(args[0], args[1:])
+	case "add":
+		return a.lanesAdd(args[1:])
+	case "starters":
+		return a.lanesStarters(args[1:])
 	case "validate":
 		fs := a.flags("lanes validate")
 		file := fs.String("file", ".agents/factory/lanes.yaml", "")

@@ -38,6 +38,8 @@ request. The host is the forge's own, so an issue on GitHub Enterprise Server is
 | `ynf lanes show [--repo <owner/name>] [<lane>]` | The lanes ynf reads from a repository's default branch, with defaults applied, as YAML (`--format json` for JSON), and the source of each value when there is a configuration repository. Under `resolves`, what each lane with no `run.runner` runs as on this host. |
 | `ynf lanes show --file <path> [--base <path>] [<lane>]` | Shows a lanes file on this machine: what each lane sets, what applies to it, where each value comes from, and the file's problems. No config file, no token and no network. `--base` is a configuration repository's lanes file to lay it over. See [Showing local files](#showing-local-files). |
 | `ynf lanes edit --file <path> [--base <path>] [--expect <fingerprint>] [--dry-run]` | Changes a lanes file on this machine, from a JSON list of changes on standard input. See [Editing a lanes file](#editing-a-lanes-file). |
+| `ynf lanes add <name> --starter <starter>\|--copy <lane>\|--from <file> <lane> --file <path>` | Adds a lane, switched off, to a lanes file on this machine. Takes `--base`, `--expect` and `--dry-run`. See [Adding a lane](#adding-a-lane). |
+| `ynf lanes starters` | The lanes built into ynf, each with a name and description, for `lanes add --starter`. |
 | `ynf lanes set <lane>\|--defaults <key>=<value>... --file <path>` | The same, for people: sets one or more settings. |
 | `ynf lanes unset <lane>\|--defaults <key>... --file <path>` | Removes settings from the file, so that they are inherited again. |
 | `ynf lanes remove <lane> --file <path>` | Removes a lane from the file. |
@@ -151,6 +153,7 @@ never on `message`, which is English for a person and may change. `path` is a
 | `harness_not_read` | what the lane's harness holds: its includes, focus and budgets. |
 | `services_not_contacted` | the enrolled repositories, trackers and forges, and their tokens (`factory show`). |
 | `incomplete_lane` | what needs the whole lane at `path`: it lacks settings and `--base` was not given. |
+| `name_not_checked` | whether the configuration repository has a lane of the name of the one added at `path`, which it would then override: `--base` was not given (`lanes add`). |
 
 | Note `code` | The lane |
 |---|---|
@@ -216,6 +219,39 @@ Every one of these prints `file`, `base`, `saved`, then the fields of
 `lanes` only the lanes changed, all of them for a change to `defaults`, and none that was removed),
 and `notices`, a list of [findings](#findings).
 
+## Adding a lane
+
+`lanes add <name>` puts a new lane after the others in `--file`, from one of:
+
+| Flag | The new lane is |
+|---|---|
+| `--starter <starter>` | a lane built into ynf, listed by `lanes starters` (`--format json`: `starters`, each with `name` and `description`): `command` runs a command of yours, `agent` runs a ynh agent with the repository's harness. Neither names a vendor or a key. |
+| `--copy <lane>` | a copy of a lane in `--file`. |
+| `--from <file> <lane>` | a copy of a lane in another lanes file on this machine. |
+
+The new lane is always switched off (`enabled: false`), since a copy has the same ticket search as
+the lane it came from. A copy drops `id`, which must be unique, and keeps the comments inside the
+lane. A starter's command, image, ticket search and label are yours to change before switching it
+on.
+
+A lane that only overrides one in the configuration repository is copied as the full merged lane
+when `--base` is given, and refused (`needs_base`) without it. With `--copy`, a lane that `--base`
+also has is always copied merged. With `--from`, it is merged only when it lacks settings alone.
+A merged lane is written out anew, with the comments of both.
+
+A name that `--file` or `--base` already has is refused (`lane_exists`). Without `--base`,
+`not_checked` says the name could not be checked there (`name_not_checked`). Where a copy takes
+a value from `defaults`, the base file or ynf that differs from the source's, the notices
+`inheritance_lost`, `inheritance_gained` and `inheritance_changed` say so: `--from` does not carry
+the other file's `defaults`.
+
+When `--file` does not exist, `lanes add` creates it, with `version: 1` and the one lane. Its
+folder must exist. `--expect` then refuses, since there is nothing that was shown.
+
+`lanes add` writes and prints as the [editing commands](#editing-a-lanes-file) do: `file`, `base`,
+`saved`, the fields of `lanes show --file` for the new text (`lanes` only the one added) and
+`notices`.
+
 ## Features
 
 `ynf --format json version` lists in `features` what this ynf can do that an earlier one could not,
@@ -227,6 +263,7 @@ for a client to check before it calls. Entries are only added. An older ynf has 
 | `factory-show-file` | `factory show --file` |
 | `schema` | `schema lanes` and `schema factory` |
 | `lanes-edit` | `lanes edit`, `set`, `unset` and `remove` |
+| `lanes-add` | `lanes add` and `lanes starters` |
 | `lanes-vendor-defaults` | `defaults.ynh.vendor`, `model` and `effort` in a [lanes file](lanes.md) |
 | `lanes-vendors` | `run.ynh.vendors`, the vendors a ticket may use |
 | `factory-title` | `title` and `description` in `factory.yaml`, shown by `factory show` |
@@ -251,12 +288,15 @@ Every decision (`decided`: item, event, state, reason), every run (`run started`
 With `--format json`, an error is `{"error": {"code": <exit code>, "message": "..."}}` on stdout.
 An error that ynf can name also has a `reason`, which does not change between versions, and may
 have `problems`, a list of [findings](#findings). When a file given to the command cannot be taken
-(`unreadable`, `not_yaml`), `input` says which: `file` or `base`.
+(`unreadable`, `not_yaml`), `input` says which: `file`, `base` or `from`.
 
 | `reason` | Means | Exit code |
 |---|---|---|
-| `unreadable` | A file named by `--file` or `--base` cannot be read. | `30` |
-| `not_yaml` | A file named by `--file` or `--base` is not YAML. | `30` |
+| `unreadable` | A file named by `--file`, `--base` or `--from` cannot be read. | `30` |
+| `not_yaml` | A file named by `--file`, `--base` or `--from` is not YAML. | `30` |
+| `lane_exists` | `lanes add` was given a name that `--file` or `--base` already has. | `30` |
+| `needs_base` | The lane to copy only overrides another, and `--base` was not given. `problems` says what it lacks. | `30` |
+| `no_such_starter` | There is no starter of the name given. | `30` |
 | `no_such_lane` | Neither file has the lane asked for, or the file has no such lane to change. `problems` are the file's own, which may be why. | `30` |
 | `invalid` | A file breaks its schema, or names a harness ynf cannot use, or changes would make it wrong. `problems` says where. | `30` |
 | `bad_change` | The changes cannot be read, or name something that cannot be changed. | `30` |

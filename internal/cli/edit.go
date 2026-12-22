@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -18,6 +19,8 @@ const editUsage = `lanes edit --file <path> [--base <path>] [--expect <fingerpri
 lanes set <lane>|--defaults <key>=<value>... --file <path>
 lanes unset <lane>|--defaults <key>... --file <path>
 lanes remove <lane> --file <path>`
+
+const addUsage = `lanes add <name> --starter <starter>|--copy <lane>|--from <file> <lane> --file <path> [--base <path>] [--expect <fingerprint>] [--dry-run]`
 
 type editedFile struct {
 	File string `json:"file"`
@@ -67,12 +70,8 @@ func (a *app) lanesEdit(verb string, args []string) error {
 			return err
 		}
 	}
-	stale := func(now []byte) error {
-		return withCode(ExitStale, reasonedError{reason: "stale_file", input: "file",
-			err: fmt.Errorf("%s has changed since it was shown: it is now %s", *file, policy.Fingerprint(now))})
-	}
 	if *expect != "" && *expect != policy.Fingerprint(doc) {
-		return stale(doc)
+		return stale(*file, doc)
 	}
 	edited, err := policy.Edit(doc, under, changes)
 	if err != nil {
@@ -82,21 +81,137 @@ func (a *app) lanesEdit(verb string, args []string) error {
 		}
 		return editError(err)
 	}
+	return a.save(*file, *base, doc, edited, *dryRun)
+}
+
+func stale(file string, now []byte) error {
+	is := "it is not there"
+	if now != nil {
+		is = "it is now " + policy.Fingerprint(now)
+	}
+	return withCode(ExitStale, reasonedError{reason: "stale_file", input: "file",
+		err: fmt.Errorf("%s has changed since it was shown: %s", file, is)})
+}
+
+// save writes an edit of file, whose text was doc (nil when there was no file), and prints it.
+func (a *app) save(file, base string, doc []byte, edited *policy.Edited, dryRun bool) error {
 	saved := false
-	if edited.Changed && !*dryRun {
-		now, err := readInput("file", *file)
-		if err != nil {
-			return err
-		}
-		if policy.Fingerprint(now) != policy.Fingerprint(doc) {
-			return stale(now)
-		}
-		if err := replaceFile(*file, edited.Doc); err != nil {
+	if edited.Changed && !dryRun {
+		unwritable := func(err error) error {
 			return withCode(ExitPolicy, reasonedError{reason: "unwritable", input: "file", err: err})
+		}
+		if doc == nil {
+			if err := createFile(file, edited.Doc); err != nil {
+				if errors.Is(err, fs.ErrExist) {
+					now, _ := os.ReadFile(file)
+					return stale(file, now)
+				}
+				return unwritable(err)
+			}
+		} else {
+			now, err := readInput("file", file)
+			if err != nil {
+				return err
+			}
+			if policy.Fingerprint(now) != policy.Fingerprint(doc) {
+				return stale(file, now)
+			}
+			if err := replaceFile(file, edited.Doc); err != nil {
+				return unwritable(err)
+			}
 		}
 		saved = true
 	}
-	return a.out(editedFile{File: *file, Base: *base, Saved: saved, Shown: edited.Shown, Notices: edited.Notices}, editText(*file, saved, *dryRun, edited))
+	return a.out(editedFile{File: file, Base: base, Saved: saved, Shown: edited.Shown, Notices: edited.Notices}, editText(file, saved, dryRun, edited))
+}
+
+// lanesAdd is `lanes add`: a new lane, switched off, from a starter or a copy.
+func (a *app) lanesAdd(args []string) error {
+	flags := a.flags("lanes add")
+	file := flags.String("file", "", "")
+	base := flags.String("base", "", "")
+	expect := flags.String("expect", "", "")
+	dryRun := flags.Bool("dry-run", false, "")
+	starter := flags.String("starter", "", "")
+	copyOf := flags.String("copy", "", "")
+	from := flags.String("from", "", "")
+	rest, err := a.parseAnywhere(flags, args)
+	if err != nil {
+		return err
+	}
+	given, sources := map[string]bool{}, 0
+	flags.Visit(func(f *flag.Flag) {
+		given[f.Name] = f.Value.String() == ""
+		if f.Name == "starter" || f.Name == "copy" || f.Name == "from" {
+			sources++
+		}
+	})
+	want := 1
+	if *from != "" {
+		want = 2
+	}
+	// A flag given with no value is a mistake, not a flag left out.
+	if *file == "" || sources != 1 || len(rest) != want || given["base"] || given["expect"] || given["starter"] || given["copy"] || given["from"] {
+		return withCode(ExitUsage, errors.New(addUsage))
+	}
+
+	doc, err := os.ReadFile(*file)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		doc = nil
+	case err != nil:
+		return withCode(ExitPolicy, reasonedError{reason: "unreadable", input: "file", err: err})
+	case doc == nil:
+		doc = []byte{}
+	}
+	add := policy.NewLane{Name: rest[0], Starter: *starter, Copy: *copyOf}
+	var under []byte
+	if *base != "" {
+		if under, err = readInput("base", *base); err != nil {
+			return err
+		}
+	}
+	if *from != "" {
+		if add.From, err = readInput("from", *from); err != nil {
+			return err
+		}
+		add.Lane = rest[1]
+	}
+	if *expect != "" && (doc == nil || *expect != policy.Fingerprint(doc)) {
+		return stale(*file, doc)
+	}
+	edited, err := policy.Add(doc, under, add)
+	if err != nil {
+		var y *policy.YAMLError
+		var other *policy.SourceError
+		switch {
+		case errors.As(err, &y):
+			return notYAML("base", *base, err)
+		case errors.As(err, &other):
+			if *from != "" {
+				return notYAML("from", *from, err)
+			}
+			return notYAML("file", *file, err)
+		}
+		return editError(err)
+	}
+	return a.save(*file, *base, doc, edited, *dryRun)
+}
+
+// lanesStarters is `lanes starters`: the lanes built into ynf.
+func (a *app) lanesStarters(args []string) error {
+	rest, err := a.parseAnywhere(a.flags("lanes starters"), args)
+	if err != nil {
+		return err
+	}
+	if len(rest) > 0 {
+		return withCode(ExitUsage, errors.New("lanes starters"))
+	}
+	var b strings.Builder
+	for _, s := range policy.Starters {
+		fmt.Fprintf(&b, "%-10s %s\n", s.Name, s.Description)
+	}
+	return a.out(map[string]any{"starters": policy.Starters}, b.String())
 }
 
 var errEditUsage = errors.New("usage")
@@ -157,9 +272,46 @@ func (a *app) changes(verb string, defaults bool, args []string) ([]policy.Chang
 func editError(err error) error {
 	var e *policy.EditError
 	if errors.As(err, &e) {
-		return withCode(ExitPolicy, reasonedError{reason: e.Reason, problems: e.Problems, err: err})
+		input := ""
+		if e.Reason == policy.ReasonNotYAML {
+			input = "file"
+		}
+		return withCode(ExitPolicy, reasonedError{reason: e.Reason, input: input, problems: e.Problems, err: err})
 	}
 	return withCode(ExitPolicy, err)
+}
+
+// createFile writes a new file whole, and fails when there is one already.
+func createFile(path string, doc []byte) error {
+	tmp, err := writeBeside(path, doc, 0o644)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tmp) }()
+	return os.Link(tmp, path)
+}
+
+// writeBeside writes doc to a temporary file in the folder of target, and returns its name.
+func writeBeside(target string, doc []byte, mode os.FileMode) (string, error) {
+	tmp, err := os.CreateTemp(filepath.Dir(target), "."+filepath.Base(target)+".*")
+	if err != nil {
+		return "", err
+	}
+	_, err = tmp.Write(doc)
+	if err == nil {
+		err = tmp.Chmod(mode)
+	}
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name())
+		return "", err
+	}
+	return tmp.Name(), nil
 }
 
 // replaceFile writes doc beside the file and renames it into place, keeping the file's mode and
@@ -173,25 +325,12 @@ func replaceFile(path string, doc []byte) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(target), "."+filepath.Base(target)+".*")
+	tmp, err := writeBeside(target, doc, info.Mode().Perm())
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	_, err = tmp.Write(doc)
-	if err == nil {
-		err = tmp.Chmod(info.Mode().Perm())
-	}
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), target)
+	defer func() { _ = os.Remove(tmp) }()
+	return os.Rename(tmp, target)
 }
 
 func editText(file string, saved, dryRun bool, e *policy.Edited) string {

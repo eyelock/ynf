@@ -55,6 +55,8 @@ Usage:
   ynf lanes show --file <path> [--base <path>] [lane]    (local files only: no config, no network)
   ynf lanes edit --file <path> [--base <path>] [--expect <fingerprint>] [--dry-run]   (changes as JSON on standard input)
   ynf lanes set|unset <lane>|--defaults <key>[=<value>]... --file <path>    lanes remove <lane> --file <path>
+  ynf lanes add <name> --starter <starter>|--copy <lane>|--from <file> <lane> --file <path> [--base <path>] [--expect <fingerprint>] [--dry-run]
+  ynf lanes starters            the lanes built in, for lanes add --starter
   ynf factory show --file <path>
   ynf schema lanes|factory      the JSON schema this ynf checks those files against
   ynf sweep [--until-settled] [--timeout 20m] [--interval 15s] [--lane name]...

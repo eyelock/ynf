@@ -166,7 +166,7 @@ func TestFactoryShowFileSchemaAndFeatures(t *testing.T) {
 	}
 	for _, args := range [][]string{{"version", "--format", "json"}, {"--format", "json", "version"}} {
 		_, out, _ := runLocal(t, args...)
-		for _, want := range []string{`"version"`, `"features"`, `"lanes-show-file"`, `"factory-show-file"`, `"schema"`,
+		for _, want := range []string{`"version"`, `"features"`, `"lanes-show-file"`, `"factory-show-file"`, `"schema"`, `"lanes-add"`,
 			`"lanes-vendor-defaults"`, `"lanes-vendors"`, `"factory-title"`} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%v: no %s in %s", args, want, out)

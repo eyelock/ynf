@@ -164,20 +164,9 @@ func Edit(doc, base []byte, changes []Change) (*Edited, error) {
 	if err != nil {
 		return nil, err
 	}
-	bom := []byte{}
-	src := doc
-	if b, ok := bytes.CutPrefix(src, []byte("\ufeff")); ok {
-		bom, src = []byte("\ufeff"), b
-	}
-	crlf := bytes.Count(src, []byte("\r\n"))
-	if crlf > 0 {
-		if crlf != bytes.Count(src, []byte("\n")) {
-			return nil, refuse(ReasonUnsupported, "the file mixes line endings: edit it by hand")
-		}
-		src = bytes.ReplaceAll(src, []byte("\r\n"), []byte("\n"))
-	}
-	if manyDocuments(src) {
-		return nil, refuse(ReasonUnsupported, "the file holds more than one YAML document: edit it by hand")
+	src, restore, err := editable(doc)
+	if err != nil {
+		return nil, err
 	}
 	var root yaml.Node
 	if err := yaml.Unmarshal(src, &root); err != nil {
@@ -225,20 +214,13 @@ func Edit(doc, base []byte, changes []Change) (*Edited, error) {
 	}
 
 	lost := lostComments(src, out)
-	if crlf > 0 {
-		out = bytes.ReplaceAll(out, []byte("\n"), []byte("\r\n"))
-	}
-	out = append(bom, out...)
+	out = restore(out)
 	after, err := Show(out, base)
 	if err != nil {
 		return nil, err
 	}
 	if bad := newProblems(before, after, list, base != nil); len(bad) > 0 {
-		var text []string
-		for _, p := range bad {
-			text = append(text, strings.TrimPrefix(p.Path+": "+p.Message, ": "))
-		}
-		return nil, &EditError{Reason: ReasonInvalid, Problems: bad, msg: "the changes would make the file wrong, so nothing was saved:\n  " + strings.Join(text, "\n  ")}
+		return nil, refuseProblems(bad)
 	}
 	if len(lost) > 0 {
 		notices = append(notices, Problem{NoticeCommentLost, list[0].Path, "comments in what was replaced or removed are gone: " + strings.Join(lost, " | ")})
@@ -251,6 +233,40 @@ func Edit(doc, base []byte, changes []Change) (*Edited, error) {
 	}
 	touchedOnly(after, list)
 	return result, nil
+}
+
+// editable is a file's text without its byte order mark and with LF line endings, and the way
+// back to the file's own form. It refuses a file whose text cannot be edited.
+func editable(doc []byte) (src []byte, restore func([]byte) []byte, err error) {
+	src, bom := bytes.CutPrefix(doc, []byte("\ufeff"))
+	crlf := bytes.Count(src, []byte("\r\n"))
+	if crlf > 0 {
+		if crlf != bytes.Count(src, []byte("\n")) {
+			return nil, nil, refuse(ReasonUnsupported, "the file mixes line endings: edit it by hand")
+		}
+		src = bytes.ReplaceAll(src, []byte("\r\n"), []byte("\n"))
+	}
+	if manyDocuments(src) {
+		return nil, nil, refuse(ReasonUnsupported, "the file holds more than one YAML document: edit it by hand")
+	}
+	return src, func(out []byte) []byte {
+		if crlf > 0 {
+			out = bytes.ReplaceAll(out, []byte("\n"), []byte("\r\n"))
+		}
+		if bom {
+			out = append([]byte("\ufeff"), out...)
+		}
+		return out
+	}, nil
+}
+
+// refuseProblems refuses changes for the problems they would bring in.
+func refuseProblems(bad []Problem) error {
+	var text []string
+	for _, p := range bad {
+		text = append(text, strings.TrimPrefix(p.Path+": "+p.Message, ": "))
+	}
+	return &EditError{Reason: ReasonInvalid, Problems: bad, msg: "the changes would make the file wrong, so nothing was saved:\n  " + strings.Join(text, "\n  ")}
 }
 
 // touchedOnly cuts the shown lanes down to the ones the changes touch: all of them for a change to

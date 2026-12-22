@@ -8,7 +8,8 @@ carried out today.
 `ynf lanes show --file <path>` shows a lanes file on this machine, with the source of every value
 that applies to each lane: see [Showing local files](cli.md#showing-local-files). `ynf lanes edit`,
 `set`, `unset` and `remove` change one, leaving the rest of the file as it was: see
-[Editing a lanes file](cli.md#editing-a-lanes-file).
+[Editing a lanes file](cli.md#editing-a-lanes-file). `ynf lanes add` adds a lane, switched off, from a
+built-in starter or a copy: see [Adding a lane](cli.md#adding-a-lane).
 
 ## A lane
 

@@ -177,7 +177,7 @@ func TestLanesEditRefusals(t *testing.T) {
 		{ok, []string{"edit", "--file", "nope"}, ExitPolicy, "unreadable", "file"},
 		{ok, []string{"edit", "--file", file, "--base", "nope"}, ExitPolicy, "unreadable", "base"},
 		{ok, []string{"edit", "--file", file, "--base", badBase}, ExitPolicy, "not_yaml", "base"},
-		{ok, []string{"edit", "--file", broken}, ExitPolicy, "not_yaml", ""},
+		{ok, []string{"edit", "--file", broken}, ExitPolicy, "not_yaml", "file"},
 		{"", []string{"set", "a", "nope=1", "--file", file}, ExitPolicy, "bad_change", ""},
 		{"", []string{"set", "a", "attempts=[", "--file", file}, ExitPolicy, "bad_change", ""},
 		{"", []string{"remove", "z", "--file", file}, ExitPolicy, "no_such_lane", ""},

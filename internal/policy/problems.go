@@ -59,6 +59,10 @@ const (
 	CodeServicesNotContacted = "services_not_contacted"
 )
 
+// CodeNameNotChecked is not checked: whether the base file, not given, has a lane of the name a
+// new lane takes.
+const CodeNameNotChecked = "name_not_checked"
+
 // The codes of notes on a lane.
 const (
 	CodeVendorNotSet = "vendor_not_set"
@@ -86,7 +90,7 @@ var Codes = []string{
 	CodeDuplicate, CodeNotAllowed, CodeBadName, CodeNeedsOneOf, CodeBadPin, CodeUnresolvableFocus,
 	CodeVendorUnnamed, CodeVendorUnlisted,
 	CodeNotAMapping, CodeBaseNotAMapping, CodeMultiDocument, CodeBaseMultiDocument, CodeNotYAML, CodeInvalid,
-	CodeBaseNotGiven, CodePinnedRefNotRead, CodeHarnessNotRead, CodeServicesNotContacted,
+	CodeBaseNotGiven, CodePinnedRefNotRead, CodeHarnessNotRead, CodeServicesNotContacted, CodeNameNotChecked,
 	CodeVendorNotSet, CodeRunnerNotSet, CodeUsesAnchors, CodeIncompleteLane,
 	NoticeCommentLost, NoticeInheritanceLost, NoticeInheritanceGained, NoticeInheritanceChanged,
 	NoticeBaseLaneReturns, NoticeBaseUnknown, NoticeNothingToUnset,

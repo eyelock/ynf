@@ -16,7 +16,7 @@ import (
 
 // features is what this ynf can do that an earlier one could not, for a client that asks before it
 // calls (`ynf version --format json`). Entries are only ever added.
-var features = []string{"lanes-show-file", "factory-show-file", "schema", "lanes-edit",
+var features = []string{"lanes-show-file", "factory-show-file", "schema", "lanes-edit", "lanes-add",
 	"lanes-vendor-defaults", "lanes-vendors", "factory-title"}
 
 // reasonedError carries a stable reason name, and the problems behind it, beside an error.
@@ -70,8 +70,9 @@ func (a *app) parseAnywhere(fs *flag.FlagSet, args []string) ([]string, error) {
 	}
 }
 
-// editVerbs are the lanes commands that change a local file.
-var editVerbs = map[string]bool{"edit": true, "set": true, "unset": true, "remove": true}
+// localVerbs are the lanes commands that need no configuration: those that change a local file,
+// and starters.
+var localVerbs = map[string]bool{"edit": true, "set": true, "unset": true, "remove": true, "add": true, "starters": true}
 
 // readsLocalFile reports a command that reads only the files it is given, and so never the
 // configuration.
@@ -80,7 +81,7 @@ func readsLocalFile(cmd string, rest []string) bool {
 	case "schema":
 		return true
 	case "lanes", "factory":
-		if cmd == "lanes" && len(rest) > 0 && editVerbs[rest[0]] {
+		if cmd == "lanes" && len(rest) > 0 && localVerbs[rest[0]] {
 			return true
 		}
 		if len(rest) == 0 || rest[0] != "show" {
