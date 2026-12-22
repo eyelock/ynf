@@ -49,6 +49,8 @@ type Forge interface {
 	DefaultBranch(ctx context.Context, repo string) (string, error)
 	// Head is the commit a branch points at, so policy is read at a resolved commit (ADR-006).
 	Head(ctx context.Context, repo, branch string) (string, error)
+	// Commit is the full SHA a branch, tag or commit names; ErrNotFound if it names none.
+	Commit(ctx context.Context, repo, ref string) (string, error)
 	// File reads a file at ref; ErrNotFound if it does not exist.
 	File(ctx context.Context, repo, ref, path string) ([]byte, error)
 }

@@ -52,6 +52,10 @@ type PolicyRef struct {
 	SHA       string `json:"sha,omitempty"` // the repository's commit its lanes were read at
 	Config    string `json:"config,omitempty"`
 	ConfigSHA string `json:"config_sha,omitempty"`
+	// ConfigPath is the folder in Config that holds the factory; empty is its root.
+	ConfigPath string `json:"config_path,omitempty"`
+	// ConfigRef is what ConfigSHA was resolved from when that is not Config's default branch.
+	ConfigRef string `json:"config_ref,omitempty"`
 	Hash      string `json:"hash"`
 }
 
@@ -60,6 +64,20 @@ func configRepo(rp *RepoPolicy) string {
 		return ""
 	}
 	return rp.Config.Repo
+}
+
+func configPath(rp *RepoPolicy) string {
+	if rp.Config == nil {
+		return ""
+	}
+	return rp.Config.Path
+}
+
+func configRef(rp *RepoPolicy) string {
+	if rp.Config == nil {
+		return ""
+	}
+	return rp.Config.Ref
 }
 
 func configSHA(rp *RepoPolicy) string {
@@ -314,7 +332,7 @@ func (s *step) decideAndAct(ev event.Event) (*event.Event, error) {
 	e.Telemetry.Event(s.ctx, telemetry.EventDecisionMade, itemKey, attribute.String(telemetry.AttrStepID, s.id),
 		attribute.String(telemetry.AttrItemState, string(d.Item.State)), attribute.String(telemetry.AttrCloudeventsEventType, ev.Type))
 
-	rec := DecisionRecord{Input: in, Decision: d, Policy: PolicyRef{Repo: rp.Repo, Dir: rp.Dir, Ref: rp.Base, SHA: rp.SHA, Config: configRepo(rp), ConfigSHA: configSHA(rp), Hash: lane.Hash()}}
+	rec := DecisionRecord{Input: in, Decision: d, Policy: PolicyRef{Repo: rp.Repo, Dir: rp.Dir, Ref: rp.Base, SHA: rp.SHA, Config: configRepo(rp), ConfigSHA: configSHA(rp), ConfigPath: configPath(rp), ConfigRef: configRef(rp), Hash: lane.Hash()}}
 	if err := s.record(it.Key, "decision", rec); err != nil {
 		endDecide(telemetry.OutcomeFailed)
 		return nil, err

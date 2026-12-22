@@ -37,6 +37,16 @@
           "type": "string",
           "pattern": "^([A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+/)?[A-Za-z0-9-]+/[A-Za-z0-9._-]+$",
           "description": "owner/name, or host/owner/name naming the forge."
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$",
+          "description": "The folder in the repository that holds the factory, such as factories/docs, when the repository holds more than one. ynf looks for .agents/factory/ under it. Default the repository's root."
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_][A-Za-z0-9._+@#-]*(/[A-Za-z0-9_][A-Za-z0-9._+@#-]*)*$",
+          "description": "The branch, tag or commit to read the factory at, to try a change before it is merged or to pin one. A branch or tag is resolved afresh each time ynf reads its policy. Default the repository's default branch."
         }
       }
     },
