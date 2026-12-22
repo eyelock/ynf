@@ -16,7 +16,8 @@ import (
 
 // features is what this ynf can do that an earlier one could not, for a client that asks before it
 // calls (`ynf version --format json`). Entries are only ever added.
-var features = []string{"lanes-show-file", "factory-show-file", "schema", "lanes-edit"}
+var features = []string{"lanes-show-file", "factory-show-file", "schema", "lanes-edit",
+	"lanes-vendor-defaults", "lanes-vendors", "factory-title"}
 
 // reasonedError carries a stable reason name, and the problems behind it, beside an error.
 type reasonedError struct {

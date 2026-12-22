@@ -447,8 +447,8 @@ func newProblems(before, after *Shown, list []change, hasBase bool) []Problem {
 	return out
 }
 
-// inheritanceNotices says what a lane newly takes from elsewhere, or no longer does, as a result of
-// the changes.
+// inheritanceNotices says what a lane newly takes from elsewhere, no longer does, or takes
+// differently, as a result of the changes.
 func inheritanceNotices(before, after *Shown, list []change) []Problem {
 	var out []Problem
 	for _, name := range slices.Sorted(maps.Keys(after.Lanes)) {
@@ -474,6 +474,9 @@ func inheritanceNotices(before, after *Shown, list []change) []Problem {
 			case set(keys) || same && (was == is || is == SourceLane) || was == SourceLane && is == SourceLane:
 			case is == "" && was != SourceLane:
 				out = append(out, Problem{NoticeInheritanceLost, path, fmt.Sprintf("no longer inherited: %s from %s", jsonValue(at(b.Effective, p)), was)})
+			case is != "" && is != SourceLane && was != "" && was != SourceLane:
+				out = append(out, Problem{NoticeInheritanceChanged, path, fmt.Sprintf("inherited value changed: was %s from %s, now %s from %s",
+					jsonValue(at(b.Effective, p)), was, jsonValue(at(a.Effective, p)), is)})
 			case is != "" && is != SourceLane:
 				out = append(out, Problem{NoticeInheritanceGained, path, fmt.Sprintf("now inherited: %s from %s", jsonValue(at(a.Effective, p)), is)})
 			}

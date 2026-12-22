@@ -123,7 +123,7 @@ func TestEditTouchesOnlyTheLinesOfWhatIsChanged(t *testing.T) {
 	wantDiff(t, doc, all(unset(l+"stop")), []string{"    stop:", "      max_open_proposals: 2"}, nil)
 	wantDiff(t, doc, all(set(l+"guards/eligible", `"true && false"`)), nil, []string{"    guards:", "      eligible: true && false"})
 	e := wantDiff(t, doc, all(set("/defaults/retention", `"7d"`)), []string{"  retention: 30d"}, []string{"  retention: 7d"})
-	if !slices.Equal(noticeCodes(e), []string{NoticeInheritanceGained}) || e.Notices[0].Path != l+"retention" {
+	if !slices.Equal(noticeCodes(e), []string{NoticeInheritanceChanged}) || e.Notices[0].Path != l+"retention" {
 		t.Errorf("%+v", e.Notices)
 	}
 	wantDiff(t, doc, all(unset("/defaults")), []string{"defaults:", "  executor: docker", "  attempts: 3", "  retention: 30d", ""}, nil)

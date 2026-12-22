@@ -71,12 +71,13 @@ const CodeIncompleteLane = "incomplete_lane"
 
 // The codes of an edit's notices.
 const (
-	NoticeCommentLost       = "comment_lost"
-	NoticeInheritanceLost   = "inheritance_lost"
-	NoticeInheritanceGained = "inheritance_gained"
-	NoticeBaseLaneReturns   = "base_lane_returns"
-	NoticeBaseUnknown       = "base_unknown"
-	NoticeNothingToUnset    = "nothing_to_unset"
+	NoticeCommentLost        = "comment_lost"
+	NoticeInheritanceLost    = "inheritance_lost"
+	NoticeInheritanceGained  = "inheritance_gained"
+	NoticeInheritanceChanged = "inheritance_changed"
+	NoticeBaseLaneReturns    = "base_lane_returns"
+	NoticeBaseUnknown        = "base_unknown"
+	NoticeNothingToUnset     = "nothing_to_unset"
 )
 
 // Codes is every code ynf prints in problems, not_checked, notes and notices.
@@ -87,7 +88,8 @@ var Codes = []string{
 	CodeNotAMapping, CodeBaseNotAMapping, CodeMultiDocument, CodeBaseMultiDocument, CodeNotYAML, CodeInvalid,
 	CodeBaseNotGiven, CodePinnedRefNotRead, CodeHarnessNotRead, CodeServicesNotContacted,
 	CodeVendorNotSet, CodeRunnerNotSet, CodeUsesAnchors, CodeIncompleteLane,
-	NoticeCommentLost, NoticeInheritanceLost, NoticeInheritanceGained, NoticeBaseLaneReturns, NoticeBaseUnknown, NoticeNothingToUnset,
+	NoticeCommentLost, NoticeInheritanceLost, NoticeInheritanceGained, NoticeInheritanceChanged,
+	NoticeBaseLaneReturns, NoticeBaseUnknown, NoticeNothingToUnset,
 }
 
 // codeFor is the code of a validator's complaint about one value.

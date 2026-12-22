@@ -162,7 +162,8 @@ never on `message`, which is English for a person and may change. `path` is a
 |---|---|
 | `comment_lost` | removed or replaced something that held comments; the message quotes them. |
 | `inheritance_lost` | left a lane no longer taking a value from `defaults`, the base file or ynf, at `path`. `stop` is inherited whole, so setting one of its keys drops the others. |
-| `inheritance_gained` | left a lane taking a value from elsewhere that it did not take before. |
+| `inheritance_gained` | left a lane taking a value from elsewhere that it did not take before: it had none, or its own. |
+| `inheritance_changed` | left a lane that already took a value from elsewhere with a different value, or the same one from a different place, at `path`: changing `defaults.ynh.model` reports this. |
 | `base_lane_returns` | removed a lane that the base file also has, which applies again; the message says whether it is switched on. |
 | `base_unknown` | removed a lane without `--base`: if the configuration repository declares it, its version comes back, and may be switched on. |
 | `nothing_to_unset` | was asked to unset something the file does not set. |
@@ -226,6 +227,9 @@ for a client to check before it calls. Entries are only added. An older ynf has 
 | `factory-show-file` | `factory show --file` |
 | `schema` | `schema lanes` and `schema factory` |
 | `lanes-edit` | `lanes edit`, `set`, `unset` and `remove` |
+| `lanes-vendor-defaults` | `defaults.ynh.vendor`, `model` and `effort` in a [lanes file](lanes.md) |
+| `lanes-vendors` | `run.ynh.vendors`, the vendors a ticket may use |
+| `factory-title` | `title` and `description` in `factory.yaml`, shown by `factory show` |
 
 ## What the log shows
 
