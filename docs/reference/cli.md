@@ -193,7 +193,9 @@ the schema, and refused when they name no setting or could mean two. Values are 
 a lane changes the file's `defaults`.
 
 `unset` removes a key; `[]` and `false` are values, not unset. A key that was the only one in its
-mapping leaves `{}`.
+mapping leaves `{}`. An empty mapping is still set, so it can stop a default applying: an empty
+`run.egress` or `labels.on_claim` (paths `/run/egress` and `/labels/on_claim` under the lane) does
+not take the one from `defaults`.
 
 A change that adds a problem the file does not already have is refused, and nothing is saved. A
 file that already has a problem can be edited. Without `--base`, a lane that already lacks
@@ -205,7 +207,8 @@ A file, or a lane, written with anchors, aliases or merge keys, a file with more
 document and one with mixed line endings are refused (`unsupported`): edit them by hand.
 
 `--expect <fingerprint>` refuses, with exit code `34`, a file that changed since it was shown.
-`--dry-run` saves nothing and prints what would be saved.
+`--dry-run` saves nothing and prints what would be saved. Its `fingerprint` is of the text it would
+write, not of the file as it is: do not pass it to `--expect`.
 
 Every one of these prints `file`, `base`, `saved`, then the fields of
 [`lanes show --file`](#showing-local-files) for the new text (`fingerprint` of the new text;
