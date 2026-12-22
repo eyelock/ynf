@@ -60,13 +60,27 @@ const (
 	CodeUsesAnchors  = "uses_anchors"
 )
 
-// Codes is every code ynf prints in problems, not_checked and notes.
+// CodeIncompleteLane is not checked: a lane that lacks settings, without the base file.
+const CodeIncompleteLane = "incomplete_lane"
+
+// The codes of an edit's notices.
+const (
+	NoticeCommentLost       = "comment_lost"
+	NoticeInheritanceLost   = "inheritance_lost"
+	NoticeInheritanceGained = "inheritance_gained"
+	NoticeBaseLaneReturns   = "base_lane_returns"
+	NoticeBaseUnknown       = "base_unknown"
+	NoticeNothingToUnset    = "nothing_to_unset"
+)
+
+// Codes is every code ynf prints in problems, not_checked, notes and notices.
 var Codes = []string{
 	CodeMissing, CodeUnknownKey, CodeWrongType, CodeWrongValue, CodeBadFormat, CodeOutOfRange, CodeTooFew,
 	CodeDuplicate, CodeNotAllowed, CodeBadName, CodeNeedsOneOf, CodeBadPin, CodeUnresolvableFocus,
 	CodeNotAMapping, CodeBaseNotAMapping, CodeMultiDocument, CodeBaseMultiDocument, CodeNotYAML, CodeInvalid,
 	CodeBaseNotGiven, CodePinnedRefNotRead, CodeHarnessNotRead, CodeServicesNotContacted,
-	CodeVendorNotSet, CodeRunnerNotSet, CodeUsesAnchors,
+	CodeVendorNotSet, CodeRunnerNotSet, CodeUsesAnchors, CodeIncompleteLane,
+	NoticeCommentLost, NoticeInheritanceLost, NoticeInheritanceGained, NoticeBaseLaneReturns, NoticeBaseUnknown, NoticeNothingToUnset,
 }
 
 // codeFor is the code of a validator's complaint about one value.

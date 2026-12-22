@@ -6,7 +6,9 @@
 carried out today.
 
 `ynf lanes show --file <path>` shows a lanes file on this machine, with the source of every value
-that applies to each lane: see [Showing local files](cli.md#showing-local-files).
+that applies to each lane: see [Showing local files](cli.md#showing-local-files). `ynf lanes edit`,
+`set`, `unset` and `remove` change one, leaving the rest of the file as it was: see
+[Editing a lanes file](cli.md#editing-a-lanes-file).
 
 ## A lane
 

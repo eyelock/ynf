@@ -16,7 +16,7 @@ import (
 
 // features is what this ynf can do that an earlier one could not, for a client that asks before it
 // calls (`ynf version --format json`). Entries are only ever added.
-var features = []string{"lanes-show-file", "factory-show-file", "schema"}
+var features = []string{"lanes-show-file", "factory-show-file", "schema", "lanes-edit"}
 
 // reasonedError carries a stable reason name, and the problems behind it, beside an error.
 type reasonedError struct {
@@ -69,6 +69,9 @@ func (a *app) parseAnywhere(fs *flag.FlagSet, args []string) ([]string, error) {
 	}
 }
 
+// editVerbs are the lanes commands that change a local file.
+var editVerbs = map[string]bool{"edit": true, "set": true, "unset": true, "remove": true}
+
 // readsLocalFile reports a command that reads only the files it is given, and so never the
 // configuration.
 func readsLocalFile(cmd string, rest []string) bool {
@@ -76,6 +79,9 @@ func readsLocalFile(cmd string, rest []string) bool {
 	case "schema":
 		return true
 	case "lanes", "factory":
+		if cmd == "lanes" && len(rest) > 0 && editVerbs[rest[0]] {
+			return true
+		}
 		if len(rest) == 0 || rest[0] != "show" {
 			return false
 		}
@@ -150,7 +156,7 @@ func (a *app) lanesShowFile(file, base string, args []string) error {
 			b.WriteString("  (only in the base file)\n")
 		}
 		for _, p := range slices.Sorted(maps.Keys(l.Sources)) {
-			fmt.Fprintf(&b, "  %-32s %-24s %s\n", p, jsonText(at(l.Effective, p)), l.Sources[p])
+			fmt.Fprintf(&b, "  %-32s %-24s %s\n", p, jsonText(policy.At(l.Effective, p)), l.Sources[p])
 		}
 		for _, n := range l.Notes {
 			fmt.Fprintf(&b, "  note: %s\n", n.Message)
@@ -186,7 +192,7 @@ func (a *app) factoryCmd(args []string) error {
 	fmt.Fprintf(&b, "%s  %s\n\n", *file, s.Fingerprint)
 	for _, p := range slices.Sorted(maps.Keys(s.Sources)) {
 		v, _ := s.Effective.(map[string]any)
-		fmt.Fprintf(&b, "  %-32s %s\n", p, jsonText(at(v, p)))
+		fmt.Fprintf(&b, "  %-32s %s\n", p, jsonText(policy.At(v, p)))
 	}
 	writeFindings(&b, s.Problems, s.NotChecked)
 	return a.out(struct {
@@ -227,16 +233,6 @@ func writeFindings(b *strings.Builder, problems, notChecked []policy.Problem) {
 			}
 		}
 	}
-}
-
-// at is the value a JSON Pointer names within m.
-func at(m map[string]any, pointer string) any {
-	var v any = m
-	for _, k := range strings.Split(pointer, "/")[1:] {
-		obj, _ := v.(map[string]any)
-		v = obj[strings.ReplaceAll(strings.ReplaceAll(k, "~1", "/"), "~0", "~")]
-	}
-	return v
 }
 
 func jsonText(v any) string {

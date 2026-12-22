@@ -171,23 +171,29 @@ func Show(doc, base []byte) (*Shown, error) {
 	return s, nil
 }
 
-// laneProblems is everything Load would refuse in a lanes document.
+// laneProblems is everything Load would refuse in a lanes document. A file that breaks the schema
+// has its harnesses checked as well, as far as it can be read, so that mending one thing does not
+// uncover another.
 func laneProblems(doc []byte) []Problem {
 	err := ValidateYAML(ynf.LanesSchema, "https://eyelock.github.io/ynf/schema/lanes.schema.json", doc)
-	if err == nil {
-		var f File
-		if err = yaml.Unmarshal(doc, &f); err == nil {
-			for name, l := range f.Lanes {
-				l.Name = name
-				f.Lanes[name] = f.Defaults.apply(l)
-			}
-			problems, _ := f.harnessProblems()
-			return problems
+	var harness []Problem
+	var f File
+	readErr := yaml.Unmarshal(doc, &f)
+	if readErr == nil {
+		for name, l := range f.Lanes {
+			l.Name = name
+			f.Lanes[name] = f.Defaults.apply(l)
 		}
+		harness, _ = f.harnessProblems()
 	}
 	var bad *InvalidError
-	if errors.As(err, &bad) {
-		return bad.Problems
+	switch {
+	case errors.As(err, &bad):
+		return append(bad.Problems, harness...)
+	case err == nil && readErr == nil:
+		return harness
+	case err == nil:
+		err = readErr
 	}
 	return []Problem{{Code: CodeInvalid, Message: err.Error()}}
 }
@@ -197,6 +203,16 @@ func notChecked(s *Shown, hasBase bool) []Problem {
 	if !hasBase {
 		out = append(out, Problem{Code: CodeBaseNotGiven, Message: "the configuration repository's lanes were not given (--base): what they set is not shown, " +
 			"so a value shown as from this file's defaults or built in may differ, and a lane that only overrides one there is incomplete here"})
+	}
+	if !hasBase {
+		for _, name := range slices.Sorted(maps.Keys(s.Lanes)) {
+			path := Pointer("lanes", name)
+			if slices.ContainsFunc(s.Problems, func(p Problem) bool {
+				return (p.Code == CodeMissing || p.Code == CodeNeedsOneOf) && (p.Path == path || strings.HasPrefix(p.Path, path+"/"))
+			}) {
+				out = append(out, Problem{CodeIncompleteLane, path, "the lane is incomplete without the base file, so what needs the whole lane is not checked"})
+			}
+		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.Lanes)) {
 		h, _ := asMap(asMap(s.Lanes[name].Effective["run"])["ynh"])["harness"].(string)

@@ -37,6 +37,10 @@ request. The host is the forge's own, so an issue on GitHub Enterprise Server is
 | `ynf lanes validate [--file <path>] [--repo <owner/name>]` | Validates a lanes file against the schema. Default `.agents/factory/lanes.yaml`. With `--repo` the file is a repository's own layer: it is laid over the configuration repository's lanes as ynf does and the merged result is validated, so a layer that is only overrides can be checked before it is pushed. Says which configuration commit it was merged over. With no configuration repository the file is the whole policy. Validation is offline except for a lane that pins its harness (`<repository>@<ref>`): for each, it reads the pin repository's refs with `git ls-remote` and refuses a ref that is not a full 40-character commit SHA (a tag, a short SHA or a branch), with the message `ynf harness` gives, which prints the full SHA the ref points to now. For a lane whose harness folder is in the current directory it also refuses a folder that includes another repository at anything but a full SHA. A repository it cannot reach is reported the same way, never passed; both exit 30. |
 | `ynf lanes show [--repo <owner/name>] [<lane>]` | The lanes ynf reads from a repository's default branch, with defaults applied, as YAML (`--format json` for JSON), and the source of each value when there is a configuration repository. Under `resolves`, what each lane with no `run.runner` runs as on this host. |
 | `ynf lanes show --file <path> [--base <path>] [<lane>]` | Shows a lanes file on this machine: what each lane sets, what applies to it, where each value comes from, and the file's problems. No config file, no token and no network. `--base` is a configuration repository's lanes file to lay it over. See [Showing local files](#showing-local-files). |
+| `ynf lanes edit --file <path> [--base <path>] [--expect <fingerprint>] [--dry-run]` | Changes a lanes file on this machine, from a JSON list of changes on standard input. See [Editing a lanes file](#editing-a-lanes-file). |
+| `ynf lanes set <lane>\|--defaults <key>=<value>... --file <path>` | The same, for people: sets one or more settings. |
+| `ynf lanes unset <lane>\|--defaults <key>... --file <path>` | Removes settings from the file, so that they are inherited again. |
+| `ynf lanes remove <lane> --file <path>` | Removes a lane from the file. |
 | `ynf factory show --file <path>` | The same for a `factory.yaml`. |
 | `ynf schema lanes\|factory` | Prints the JSON schema this ynf checks a `lanes.yaml` or `factory.yaml` against. The output is the schema itself, whatever `--format` says. |
 | `ynf start <ref> [--repo <host/owner/name>] [--lane <name>] [--auto-approve edits\|all] [--detach]` | An instruction: take on this one ticket now (ADR-003). It reads the ticket, checks its repository is enrolled and reachable, that a lane takes it, and that the ticket has every label the lane's runs read (a `{label.<prefix>}` in its command or sensor scopes) (`--lane`, or the repository's only originate lane), and refuses with exit 33 before creating anything if any check fails. It then steps the item until it waits on something outside ynf (CI, a review, a person) and prints its state and pull request. Run from a terminal it is attended: the uncontained `process` executor is allowed, and only `--auto-approve` here switches off the agent's approval prompts on this machine (a lane's `auto_approve` applies only inside containment, ADR-007). `--detach` only records it, for a running `ynf serve` to step. A GitHub issue's code goes to its own repository; give `--repo` for any other ticket. |
@@ -144,12 +148,67 @@ never on `message`, which is English for a person and may change. `path` is a
 | `pinned_ref_not_read` | the pinned harness's ref, which needs the network. |
 | `harness_not_read` | what the lane's harness holds: its includes, focus and budgets. |
 | `services_not_contacted` | the enrolled repositories, trackers and forges, and their tokens (`factory show`). |
+| `incomplete_lane` | what needs the whole lane at `path`: it lacks settings and `--base` was not given. |
 
 | Note `code` | The lane |
 |---|---|
 | `vendor_not_set` | names no `run.ynh.vendor`: ynf passes no `--backend`, so `claude` starts. |
 | `runner_not_set` | names no `run.runner`: ynf chooses when the lane runs. |
 | `uses_anchors` | is written with YAML anchors, aliases or merge keys, so it cannot be edited by ynf: open the file. |
+
+| Notice `code` | An edit |
+|---|---|
+| `comment_lost` | removed or replaced something that held comments; the message quotes them. |
+| `inheritance_lost` | left a lane no longer taking a value from `defaults`, the base file or ynf, at `path`. `stop` is inherited whole, so setting one of its keys drops the others. |
+| `inheritance_gained` | left a lane taking a value from elsewhere that it did not take before. |
+| `base_lane_returns` | removed a lane that the base file also has, which applies again; the message says whether it is switched on. |
+| `base_unknown` | removed a lane without `--base`: if the configuration repository declares it, its version comes back, and may be switched on. |
+| `nothing_to_unset` | was asked to unset something the file does not set. |
+
+## Editing a lanes file
+
+`lanes edit`, `set`, `unset` and `remove` change a local lanes file, offline: no config file, token
+or network. All take `--file`, and `--base`, `--expect` and `--dry-run`. Only the settings changed
+are rewritten: comments, blank lines, quoting, folded text, indentation and line endings elsewhere
+stay byte for byte. The file is written beside itself and renamed into place, keeping its mode and
+following a symlink.
+
+`lanes edit` reads a JSON list on standard input. Each change is `set` or `unset` at a
+[JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) under `/lanes/<name>` or `/defaults`:
+
+```json
+[{"op": "set", "path": "/lanes/tidy/run/ynh/model", "value": "sonnet"},
+ {"op": "unset", "path": "/lanes/tidy/stop"}]
+```
+
+The changes are made together: all of them or none. Lists, and mappings given as a value, are
+replaced whole; a list entry cannot be changed alone. Unsetting `/lanes/<name>` removes the lane,
+which is what `lanes remove` does; a file cannot be left with no lane.
+
+`set` and `unset` take keys in dotted form (`run.ynh.model`, `when.outcome.stuck`), matched against
+the schema, and refused when they name no setting or could mean two. Values are read as YAML, so
+`attempts=2` is a number and `'run.egress.allow=[a.example.com]'` a list. `--defaults` in place of
+a lane changes the file's `defaults`.
+
+`unset` removes a key; `[]` and `false` are values, not unset. A key that was the only one in its
+mapping leaves `{}`.
+
+A change that adds a problem the file does not already have is refused, and nothing is saved. A
+file that already has a problem can be edited. Without `--base`, a lane that already lacks
+settings (an override of a configuration repository's lane) may lack more, and `not_checked` says
+so. With `--base`, the result is checked as a whole. A lane that is only in `--base` can be
+overridden by setting one of its settings; a lane in neither file cannot be created this way.
+
+A file, or a lane, written with anchors, aliases or merge keys, a file with more than one YAML
+document and one with mixed line endings are refused (`unsupported`): edit them by hand.
+
+`--expect <fingerprint>` refuses, with exit code `34`, a file that changed since it was shown.
+`--dry-run` saves nothing and prints what would be saved.
+
+Every one of these prints `file`, `base`, `saved`, then the fields of
+[`lanes show --file`](#showing-local-files) for the new text (`fingerprint` of the new text;
+`lanes` only the lanes changed, all of them for a change to `defaults`, and none that was removed),
+and `notices`, a list of [findings](#findings).
 
 ## Features
 
@@ -161,6 +220,7 @@ for a client to check before it calls. Entries are only added. An older ynf has 
 | `lanes-show-file` | `lanes show --file` |
 | `factory-show-file` | `factory show --file` |
 | `schema` | `schema lanes` and `schema factory` |
+| `lanes-edit` | `lanes edit`, `set`, `unset` and `remove` |
 
 ## What the log shows
 
@@ -177,6 +237,7 @@ Every decision (`decided`: item, event, state, reason), every run (`run started`
 | `31` | `sweep --until-settled` timed out before every item settled. |
 | `32` | `replay` found decisions that differ. |
 | `33` | `start` refused the item before creating anything: the reference does not resolve or cannot be read, the repository is not enrolled or reachable, or no lane takes it. |
+| `34` | A file changed since it was shown (`--expect`). |
 
 With `--format json`, an error is `{"error": {"code": <exit code>, "message": "..."}}` on stdout.
 An error that ynf can name also has a `reason`, which does not change between versions, and may
@@ -187,8 +248,13 @@ have `problems`, a list of [findings](#findings). When a file given to the comma
 |---|---|---|
 | `unreadable` | A file named by `--file` or `--base` cannot be read. | `30` |
 | `not_yaml` | A file named by `--file` or `--base` is not YAML. | `30` |
-| `no_such_lane` | Neither file has the lane asked for. `problems` are the file's own, which may be why. | `30` |
-| `invalid` | A file breaks its schema, or names a harness ynf cannot use. `problems` says where. | `30` |
+| `no_such_lane` | Neither file has the lane asked for, or the file has no such lane to change. `problems` are the file's own, which may be why. | `30` |
+| `invalid` | A file breaks its schema, or names a harness ynf cannot use, or changes would make it wrong. `problems` says where. | `30` |
+| `bad_change` | The changes cannot be read, or name something that cannot be changed. | `30` |
+| `unsupported` | The file is written in a way ynf cannot edit, so nothing was saved. | `30` |
+| `last_lane` | The changes would leave a file with no lane. Switch the lane off, or delete the file. | `30` |
+| `unwritable` | The file could not be written. | `30` |
+| `stale_file` | The file changed since it was shown (`--expect`). | `34` |
 
 ## Environment
 

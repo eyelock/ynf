@@ -42,6 +42,7 @@ const (
 	ExitUnsettled    = 31 // sweep --until-settled timed out
 	ExitDifferences  = 32 // replay found decisions that differ
 	ExitStartRefused = 33 // start refused the item before creating anything
+	ExitStale        = 34 // the file changed since it was shown (--expect)
 )
 
 const usage = `ynf: the outer loop around agent runs
@@ -52,6 +53,8 @@ Usage:
   ynf lanes validate [--file lanes.yaml] [--repo owner/name]
   ynf lanes show --repo owner/name [lane]
   ynf lanes show --file <path> [--base <path>] [lane]    (local files only: no config, no network)
+  ynf lanes edit --file <path> [--base <path>] [--expect <fingerprint>] [--dry-run]   (changes as JSON on standard input)
+  ynf lanes set|unset <lane>|--defaults <key>[=<value>]... --file <path>    lanes remove <lane> --file <path>
   ynf factory show --file <path>
   ynf schema lanes|factory      the JSON schema this ynf checks those files against
   ynf sweep [--until-settled] [--timeout 20m] [--interval 15s] [--lane name]...
