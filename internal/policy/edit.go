@@ -458,9 +458,14 @@ func lostComments(before, after []byte) []string {
 
 // newProblems is what the changes bring in: a problem the file did not have, or a wrong value set.
 // Without the base file, a lane that was already incomplete may lack more, since what it lacks may
-// be in the configuration repository.
+// be in the configuration repository: the vendor it names, or lists, among them.
 func newProblems(before, after []Problem, list []change, hasBase bool) []Problem {
 	lacking := func(p Problem) bool { return p.Code == CodeMissing || p.Code == CodeNeedsOneOf }
+	// What the configuration repository may yet supply. The vendor rules are about two settings,
+	// either of which may be there, but do not by themselves make a lane incomplete.
+	mayLack := func(p Problem) bool {
+		return lacking(p) || p.Code == CodeVendorUnnamed || p.Code == CodeVendorUnlisted
+	}
 	laneOf := func(p Problem) string {
 		keys, _ := pointerKeys(p.Path)
 		if len(keys) < 2 || keys[0] != "lanes" {
@@ -480,11 +485,11 @@ func newProblems(before, after []Problem, list []change, hasBase bool) []Problem
 		brought := !had[p.Code+" "+p.Path]
 		for _, c := range list {
 			// A value set where the file was already wrong must not be wrong itself.
-			if c.Op == OpSet && !lacking(p) && (p.Path == c.Path || strings.HasPrefix(p.Path, c.Path+"/")) {
+			if c.Op == OpSet && !mayLack(p) && (p.Path == c.Path || strings.HasPrefix(p.Path, c.Path+"/")) {
 				brought = true
 			}
 		}
-		if brought && (hasBase || !lacking(p) || laneOf(p) == "" || !incomplete[laneOf(p)]) {
+		if brought && (hasBase || !mayLack(p) || laneOf(p) == "" || !incomplete[laneOf(p)]) {
 			out = append(out, p)
 		}
 	}

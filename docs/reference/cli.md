@@ -194,7 +194,8 @@ replaced whole; a list entry cannot be changed alone. Unsetting `/lanes/<name>` 
 which is what `lanes remove` does; a file cannot be left with no lane.
 
 `set` and `unset` take keys in dotted form (`run.ynh.model`, `when.outcome.stuck`), matched against
-the schema, and refused when they name no setting or could mean two. Values are read as YAML, so
+the schema, and refused when they name no setting or could mean two. A vendor's own settings are
+reached the same way (`run.ynh.vendors.codex.env`). Values are read as YAML, so
 `attempts=2` is a number and `'run.egress.allow=[a.example.com]'` a list. `--defaults` in place of
 a lane changes the file's `defaults`.
 
@@ -206,7 +207,8 @@ not take the one from `defaults`.
 A change that adds a problem the file does not already have is refused, and nothing is saved. A
 file that already has a problem can be edited. Without `--base`, a lane that already lacks
 settings (an override of a configuration repository's lane) may lack more, and `not_checked` says
-so. With `--base`, the result is checked as a whole. A lane that is only in `--base` can be
+so. That includes `vendor_unnamed` and `vendor_unlisted`, since the vendor, or its entry in
+`run.ynh.vendors`, may be in the configuration repository. With `--base`, the result is checked as a whole. A lane that is only in `--base` can be
 overridden by setting one of its settings; a lane in neither file cannot be created this way.
 
 A file, or a lane, written with anchors, aliases or merge keys, a file with more than one YAML

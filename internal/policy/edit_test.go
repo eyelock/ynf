@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/eyelock/ynf"
 )
 
 // edit makes the changes, given as JSON, and checks that what comes back is what a fresh show says.
@@ -364,6 +366,7 @@ func TestDottedPath(t *testing.T) {
 		"when.outcome.stuck": "/lanes/a/when/outcome.stuck", "when.outcome.stuck.then": "/lanes/a/when/outcome.stuck/then",
 		"when.converged.resume_with": "/lanes/a/when/converged/resume_with", "labels.on_claim.add": "/lanes/a/labels/on_claim/add",
 		"run.ynh.sensor_scope.go.test": "/lanes/a/run/ynh/sensor_scope/go.test", "pr": "/lanes/a/pr",
+		"run.ynh.vendors.codex": "/lanes/a/run/ynh/vendors/codex", "run.ynh.vendors.codex.env": "/lanes/a/run/ynh/vendors/codex/env",
 	} {
 		if got, err := DottedPath(lane, in); err != nil || got != want {
 			t.Errorf("%s: %q %v", in, got, err)
@@ -372,7 +375,7 @@ func TestDottedPath(t *testing.T) {
 	if got, err := DottedPath([]string{"defaults"}, "stop.min_sample"); err != nil || got != "/defaults/stop/min_sample" {
 		t.Errorf("%q %v", got, err)
 	}
-	for _, in := range []string{"", "atempts", "run.nope", "intake.every.x", "when.outcome", "kind.x"} {
+	for _, in := range []string{"", "atempts", "run.nope", "intake.every.x", "when.outcome", "kind.x", "run.ynh.vendors.codex.nope"} {
 		if got, err := DottedPath(lane, in); err == nil {
 			t.Errorf("%s: %q", in, got)
 		}
@@ -380,4 +383,101 @@ func TestDottedPath(t *testing.T) {
 	if _, err := DottedPath([]string{"defaults"}, "kind"); err == nil {
 		t.Error("kind is not a default")
 	}
+}
+
+func TestEditAVendorsEnvByDottedPath(t *testing.T) {
+	doc := "version: 1\nlanes:\n  docs: {kind: originate, intake: [{github.search: q, every: 1m}], run: {ynh: {harness: '.', vendor: claude, vendors: {claude: {env: [A]}}}}, when: {converged: open_pr}}\n"
+	at := func(dotted string) string {
+		p, err := DottedPath([]string{"lanes", "docs"}, dotted)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	for _, change := range []string{
+		set(at("run.ynh.vendors.codex.env"), `["O"]`),
+		set(at("run.ynh.vendors.claude.env"), `["Z"]`),
+		unset(at("run.ynh.vendors.claude.env")),
+	} {
+		e, err := edit(t, doc, "", all(change))
+		if err != nil || !e.Changed || len(e.Notices) != 0 {
+			t.Errorf("%s: %+v %v", change, e, err)
+		}
+	}
+}
+
+// The validator visits mappings in no fixed order, so this is tried many times over.
+func TestEditAFileWithABadName(t *testing.T) {
+	lane := "{kind: originate, intake: [{github.search: q, every: 1m}], run: {ynh: {harness: '.', vendor: claude, vendors: {claude: {}, copilot: {}}}}, when: {converged: open_pr}}\n"
+	doc := "version: 1\nlanes:\n  docs: " + lane + "  tidy: " + lane + "  Bad: " + lane
+	want := []string{
+		"/lanes/Bad", "/lanes/Bad/run/ynh/vendors/copilot",
+		"/lanes/docs/run/ynh/vendors/copilot", "/lanes/tidy/run/ynh/vendors/copilot",
+	}
+	for range 100 {
+		var got []string
+		for _, p := range mustShow(t, doc, "").Problems {
+			if p.Code == CodeBadName {
+				got = append(got, p.Path)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+		if _, err := edit(t, doc, "", all(set("/lanes/docs/attempts", "4"))); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestBadNameSites(t *testing.T) {
+	for _, schema := range [][]byte{ynf.LanesSchema, ynf.FactorySchema, ynf.ConfigSchema} {
+		var v any
+		if err := json.Unmarshal(schema, &v); err != nil {
+			t.Fatal(err)
+		}
+		var walk func(v any, at string)
+		walk = func(v any, at string) {
+			switch v := v.(type) {
+			case map[string]any:
+				for k, sub := range v {
+					here := at + "/" + k
+					if k == "propertyNames" {
+						known := false
+						for end := range nameSites {
+							known = known || strings.HasSuffix("#"+here, end)
+						}
+						if !known {
+							t.Errorf("#%s is not in nameSites", here)
+						}
+					}
+					walk(sub, here)
+				}
+			case []any:
+				for _, sub := range v {
+					walk(sub, at)
+				}
+			}
+		}
+		walk(v, "")
+	}
+}
+
+func TestEditVendorsOfAnOverrideWithoutItsBase(t *testing.T) {
+	doc := "version: 1\nlanes:\n  shared:\n    enabled: false\n"
+	for _, changes := range []string{
+		all(set("/lanes/shared/run/ynh/vendors", `{"codex": {"env": ["O"]}}`)),
+		all(set("/lanes/shared/run/ynh/vendors", `{"codex": {}}`), set("/lanes/shared/run/ynh/vendor", `"claude"`)),
+	} {
+		e, err := edit(t, doc, "", changes)
+		if err != nil || !slices.Contains(codes(e.Shown.NotChecked), CodeIncompleteLane) {
+			t.Errorf("%s: %+v %v", changes, e, err)
+		}
+		// With the base, which names no vendor and lists none, both are checked.
+		refused(t, doc, showBase, changes, ReasonInvalid)
+	}
+	// A complete lane is not left without a vendor, or with one it does not list.
+	full := "version: 1\nlanes:\n  docs: {kind: originate, intake: [{github.search: q, every: 1m}], run: {ynh: {harness: '.'}}, when: {converged: open_pr}}\n"
+	refused(t, full, "", all(set("/lanes/docs/run/ynh/vendors", `{"codex": {}}`)), ReasonInvalid)
+	refused(t, full, "", all(set("/lanes/docs/run/ynh/vendors", `{"codex": {}}`), set("/lanes/docs/run/ynh/vendor", `"claude"`)), ReasonInvalid)
 }

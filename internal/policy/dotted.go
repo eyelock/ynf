@@ -33,6 +33,14 @@ func DottedPath(root []string, dotted string) (string, error) {
 	return "", refuse(ReasonBadChange, "%q could mean more than one setting: give its path to lanes edit", dotted)
 }
 
+// hasSettings reports a schema node with named settings under it.
+func hasSettings(defs, node map[string]any) bool {
+	if ref, ok := node["$ref"].(string); ok {
+		return hasSettings(defs, asMap(defs[ref[strings.LastIndex(ref, "/")+1:]]))
+	}
+	return len(asMap(node["properties"])) > 0
+}
+
 // matchDotted is every way rest is a path of keys under node, each joined with NULs.
 func matchDotted(defs, node map[string]any, rest string) []string {
 	if ref, ok := node["$ref"].(string); ok {
@@ -70,9 +78,16 @@ func matchDotted(defs, node map[string]any, rest string) []string {
 			}
 		}
 	}
-	// A mapping with any keys, such as sensor_scope: what remains is the key.
-	if _, ok := node["additionalProperties"].(map[string]any); ok && rest != "" {
-		out[rest] = true
+	if values, ok := node["additionalProperties"].(map[string]any); ok && rest != "" {
+		if hasSettings(defs, values) {
+			// A mapping whose values have settings of their own, such as vendors: the key
+			// ends at the first dot, since none of its names holds one.
+			name, _, _ := strings.Cut(rest, ".")
+			step(name, values)
+		} else {
+			// A mapping with any keys, such as sensor_scope: what remains is the key.
+			out[rest] = true
+		}
 	}
 	return slices.Sorted(maps.Keys(out))
 }
