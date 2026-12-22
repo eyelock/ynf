@@ -23,7 +23,7 @@ import (
 	"github.com/eyelock/ynf/internal/store/sqlite"
 )
 
-const lanes = `version: 1
+var lanes = `version: 1
 lanes:
   fmt:
     kind: originate

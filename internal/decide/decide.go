@@ -176,6 +176,7 @@ func (d *decider) running() {
 		it.LastRun = &item.Run{
 			ID: ev.Str("run_id"), Outcome: ev.Str("outcome"), Detail: ev.Str("detail"),
 			Changed: stringList(ev.Data["changed"]), Finished: d.now,
+			Vendor: ev.Str("vendor"), Model: ev.Str("model"), Effort: ev.Str("effort"),
 		}
 		for _, host := range stringList(ev.Data["denied"]) {
 			it.Bump("sig/egress/denied/" + host)

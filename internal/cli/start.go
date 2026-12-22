@@ -29,6 +29,12 @@ func (a *app) start(ctx context.Context, args []string) error {
 	lane := fs.String("lane", "", "")
 	approve := fs.String("auto-approve", "", "")
 	detach := fs.Bool("detach", false, "")
+	var over item.Override
+	fs.StringVar(&over.Vendor, "vendor", "", "")
+	fs.StringVar(&over.Vendor, "v", "", "")
+	fs.StringVar(&over.Model, "model", "", "")
+	fs.StringVar(&over.Effort, "effort", "", "")
+	noOverride := fs.Bool("no-override", false, "")
 	if err := fs.Parse(args); err != nil {
 		return withCode(ExitUsage, err)
 	}
@@ -54,7 +60,7 @@ func (a *app) start(ctx context.Context, args []string) error {
 		return err
 	}
 	e.HostAutoApprove = *approve
-	req := engine.StartRequest{Prompt: *prompt, Labels: labels, Lane: *lane, Detach: *detach}
+	req := engine.StartRequest{Prompt: *prompt, Labels: labels, Lane: *lane, Detach: *detach, Override: over, NoOverride: *noOverride}
 	if req.Repo, err = forgeRepo(*repo, e.ForgeHost); err != nil {
 		return withCode(ExitStartRefused, err)
 	}
@@ -66,12 +72,33 @@ func (a *app) start(ctx context.Context, args []string) error {
 	it, err := e.Start(ctx, req)
 	var refused *engine.RefusedError
 	if errors.As(err, &refused) {
+		if refused.Code != "" {
+			err = reasonedError{reason: refused.Code, err: err}
+		}
 		return withCode(ExitStartRefused, err)
 	}
 	if err != nil {
 		return err
 	}
-	return a.out(it, startSummary(it, *detach))
+	shown, err := shownItemOf(ctx, e, it)
+	if err != nil {
+		return err
+	}
+	return a.out(shown, startSummary(shown, *detach))
+}
+
+// shownItem is an item as start and items show print it: its document, and its override.
+type shownItem struct {
+	item.Item
+	Override *item.Override `json:"override,omitempty"`
+}
+
+func shownItemOf(ctx context.Context, e *engine.Engine, it item.Item) (shownItem, error) {
+	o, err := e.Override(ctx, it.Key)
+	if err != nil || o.Empty() {
+		return shownItem{Item: it}, err
+	}
+	return shownItem{Item: it, Override: &o}, nil
 }
 
 // attended reports whether a person started this run: not detached, and the input is a terminal.
@@ -104,9 +131,18 @@ func forgeRepo(s, host string) (string, error) {
 	return "", fmt.Errorf("--repo %q is not owner/name or host/owner/name", s)
 }
 
-func startSummary(it item.Item, detached bool) string {
+func startSummary(it shownItem, detached bool) string {
+	override := ""
+	if o := it.Override; o != nil {
+		for _, v := range []struct{ name, value string }{{"vendor", o.Vendor}, {"model", o.Model}, {"effort", o.Effort}} {
+			if v.value != "" {
+				override += " " + v.name + " " + v.value
+			}
+		}
+		override = "\noverride:" + override
+	}
 	if detached {
-		return fmt.Sprintf("%s: recorded in lane %s (%s); a running ynf serve takes it on", it.Ref(), it.Lane, it.Key)
+		return fmt.Sprintf("%s: recorded in lane %s (%s); a running ynf serve takes it on%s", it.Ref(), it.Lane, it.Key, override)
 	}
 	s := fmt.Sprintf("%s: %s in lane %s", it.Ref(), it.State, it.Lane)
 	if it.Reason != "" {
@@ -115,7 +151,7 @@ func startSummary(it item.Item, detached bool) string {
 	if it.PR > 0 {
 		s += fmt.Sprintf("\npull request: https://%s/%s/pull/%d", it.Forge, it.Repo, it.PR)
 	}
-	return s
+	return s + override
 }
 
 // startBody is POST /start's request: the same instruction as the command.
@@ -125,6 +161,11 @@ type startBody struct {
 	Labels []string `json:"labels"`
 	Repo   string   `json:"repo"`
 	Lane   string   `json:"lane"`
+	// As the command's flags of the same names.
+	Vendor     string `json:"vendor"`
+	Model      string `json:"model"`
+	Effort     string `json:"effort"`
+	NoOverride bool   `json:"no_override"`
 }
 
 // startRequest turns POST /start's body into an instruction, always detached: the worker's loop
@@ -134,7 +175,8 @@ func startRequest(e *engine.Engine, body []byte) (engine.StartRequest, error) {
 	if err := json.Unmarshal(body, &b); err != nil {
 		return engine.StartRequest{}, fmt.Errorf("start: %w", err)
 	}
-	req := engine.StartRequest{Prompt: b.Prompt, Labels: b.Labels, Lane: b.Lane, Detach: true}
+	req := engine.StartRequest{Prompt: b.Prompt, Labels: b.Labels, Lane: b.Lane, Detach: true,
+		Override: item.Override{Vendor: b.Vendor, Model: b.Model, Effort: b.Effort}, NoOverride: b.NoOverride}
 	var err error
 	if req.Repo, err = forgeRepo(b.Repo, e.ForgeHost); err != nil {
 		return req, err
