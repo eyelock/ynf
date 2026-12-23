@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -60,7 +61,8 @@ type Edited struct {
 	Notices []Problem
 }
 
-// ParseChanges reads a JSON list of {"op": "set"|"unset", "path": …, "value": …}.
+// ParseChanges reads a JSON list of {"op": "set"|"unset", "path": …, "value": …}. Each value is
+// decoded as JSON, not read as YAML.
 func ParseChanges(data []byte) ([]Change, error) {
 	var raw []struct {
 		Op    string          `json:"op"`
@@ -79,9 +81,9 @@ func ParseChanges(data []byte) ([]Change, error) {
 	for _, r := range raw {
 		c := Change{Op: r.Op, Path: r.Path}
 		if r.Value != nil {
-			v, err := ParseValue(string(r.Value))
+			v, err := jsonNode(r.Value)
 			if err != nil {
-				return nil, err
+				return nil, refuse(ReasonBadChange, "%q: the value cannot be read: %v", r.Path, err)
 			}
 			c.Value = v
 		}
@@ -90,7 +92,47 @@ func ParseChanges(data []byte) ([]Change, error) {
 	return out, nil
 }
 
-// ParseValue reads a value as YAML, which JSON is part of.
+// jsonNode is a JSON value as the node a file is written from. It is not read as YAML, which
+// reads some JSON strings otherwise or not at all, such as \/ and a surrogate pair.
+func jsonNode(data []byte) (*yaml.Node, error) {
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.UseNumber()
+	return nextNode(d)
+}
+
+// nextNode is the next value of d, a mapping's keys in the order they are given.
+func nextNode(d *json.Decoder) (*yaml.Node, error) {
+	t, err := d.Token()
+	if err != nil {
+		return nil, err
+	}
+	scalar := func(tag, value string) *yaml.Node { return &yaml.Node{Kind: yaml.ScalarNode, Tag: tag, Value: value} }
+	switch v := t.(type) {
+	case string:
+		return scalar("!!str", v), nil
+	case bool:
+		return scalar("!!bool", strconv.FormatBool(v)), nil
+	case nil:
+		return scalar("!!null", "null"), nil
+	case json.Number:
+		return ParseValue(v.String()) // typed as the file will read it
+	}
+	n := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+	if t == json.Delim('{') {
+		n.Kind, n.Tag = yaml.MappingNode, "!!map"
+	}
+	for d.More() {
+		c, err := nextNode(d) // in a mapping, each key and then its value
+		if err != nil {
+			return nil, err
+		}
+		n.Content = append(n.Content, c)
+	}
+	_, err = d.Token() // the closing bracket
+	return n, err
+}
+
+// ParseValue reads a value as YAML, which is how people type one.
 func ParseValue(s string) (*yaml.Node, error) {
 	var n yaml.Node
 	if err := yaml.Unmarshal([]byte(s), &n); err != nil {
