@@ -63,8 +63,9 @@ Usage:
   ynf schema lanes|factory      the JSON schema this ynf checks those files against
   ynf sweep [--until-settled] [--timeout 20m] [--interval 15s] [--lane name]...
   ynf serve [--interval 1m] [--listen :8080 [--webhook-secret-env YNF_WEBHOOK_SECRET] [--start-token-env YNF_START_TOKEN]] [--lane name]...
-  ynf start <ref> [--repo host/owner/name] [--lane name] [--auto-approve edits|all] [--detach]
-  ynf start --prompt <text> [--label prefix:value]... --repo owner/name [--lane name] [--auto-approve edits|all] [--detach]
+  ynf start <ref> [--repo host/owner/name] [--lane name] [--auto-approve edits|all] [--detach] [override]
+  ynf start --prompt <text> [--label prefix:value]... --repo owner/name [--lane name] [--auto-approve edits|all] [--detach] [override]
+        override: [--vendor|-v name] [--model name] [--effort low|medium|high] | [--no-override]
   ynf handle --github-event <file> --github-event-name <name> [--lane name]...    (CI: GITHUB_EVENT_PATH, GITHUB_EVENT_NAME)
   ynf items ls
   ynf items show|log|retry|release <owner/name#number | key>

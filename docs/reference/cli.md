@@ -47,13 +47,13 @@ request. The host is the forge's own, so an issue on GitHub Enterprise Server is
 | `ynf factory edit --file <path> [--expect <fingerprint>] [--dry-run]` | Changes a `factory.yaml` on this machine, from a JSON list of changes on standard input. See [Creating and editing a factory](#creating-and-editing-a-factory). |
 | `ynf factory init [<folder>] --repo <owner/name>... [--title <text>] [--description <text>] [--dry-run]` | Creates a factory: writes `.agents/factory/factory.yaml` in `<folder>`, the current one by default. |
 | `ynf schema lanes\|factory` | Prints the JSON schema this ynf checks a `lanes.yaml` or `factory.yaml` against. The output is the schema itself, whatever `--format` says. |
-| `ynf start <ref> [--repo <host/owner/name>] [--lane <name>] [--auto-approve edits\|all] [--detach]` | An instruction: take on this one ticket now (ADR-003). It reads the ticket, checks its repository is enrolled and reachable, that a lane takes it, and that the ticket has every label the lane's runs read (a `{label.<prefix>}` in its command or sensor scopes) (`--lane`, or the repository's only originate lane), and refuses with exit 33 before creating anything if any check fails. It then steps the item until it waits on something outside ynf (CI, a review, a person) and prints its state and pull request. Run from a terminal it is attended: the uncontained `process` executor is allowed, and only `--auto-approve` here switches off the agent's approval prompts on this machine (a lane's `auto_approve` applies only inside containment, ADR-007). `--detach` only records it, for a running `ynf serve` to step. A GitHub issue's code goes to its own repository; give `--repo` for any other ticket. |
-| `ynf start --prompt <text> [--label <prefix:value>]... --repo <owner/name> [--lane <name>] [--auto-approve edits\|all] [--detach]` | The same, for work with no ticket: the prompt is the task, the branch is `ynf/adhoc-<id>`, and the draft pull request carries the conversation. `--label` gives the work the labels a ticket would have, for a lane whose runs read them (`{label.pkg}`). |
+| `ynf start <ref> [--repo <host/owner/name>] [--lane <name>] [--auto-approve edits\|all] [--detach] [override]` | An instruction: take on this one ticket now (ADR-003). It reads the ticket, checks its repository is enrolled and reachable, that a lane takes it, and that the ticket has every label the lane's runs read (a `{label.<prefix>}` in its command or sensor scopes) (`--lane`, or the repository's only originate lane), and refuses with exit 33 before creating anything if any check fails. It then steps the item until it waits on something outside ynf (CI, a review, a person) and prints its state and pull request. Run from a terminal it is attended: the uncontained `process` executor is allowed, and only `--auto-approve` here switches off the agent's approval prompts on this machine (a lane's `auto_approve` applies only inside containment, ADR-007). `--detach` only records it, for a running `ynf serve` to step. A GitHub issue's code goes to its own repository; give `--repo` for any other ticket. `[override]` is `[--vendor\|-v <name>] [--model <name>] [--effort low\|medium\|high]`, or `[--no-override]`: see [Overriding a lane for one ticket](#overriding-a-lane-for-one-ticket). |
+| `ynf start --prompt <text> [--label <prefix:value>]... --repo <owner/name> [--lane <name>] [--auto-approve edits\|all] [--detach] [override]` | The same, for work with no ticket: the prompt is the task, the branch is `ynf/adhoc-<id>`, and the draft pull request carries the conversation. `--label` gives the work the labels a ticket would have, for a lane whose runs read them (`{label.pkg}`). |
 | `ynf sweep [--until-settled] [--timeout 20m] [--interval 15s] [--lane <name>]...` | Runs every lane's searches, then steps every due item. With `--until-settled`, repeats until every item is settled or the timeout passes. A lane whose search finds nothing says so in one log line, `lane <name>: no matching items (GitHub search can lag a newly added label by a minute)`, once until it finds something again; a paused or switched-off lane says nothing. The exit code is unchanged. `handle` on a `schedule` or `workflow_dispatch` event does the same. |
-| `ynf serve [--listen <addr>] [--webhook-secret-env <var>] [--start-token-env <var>] [--lane <name>]...` | `sweep` every minute, until interrupted. With `--listen`, also receives GitHub webhooks at `POST /webhook/github` (and `GET /healthz`): each is verified against the secret in `--webhook-secret-env` (default `YNF_WEBHOOK_SECRET`; serve refuses to listen without one), de-duplicated by delivery id, and handled in order. A webhook is a hint: facts are probed fresh. When the variable named by `--start-token-env` (default `YNF_START_TOKEN`) is set, `POST /start` takes the same instruction as `ynf start --detach`, as JSON (`{"ref": …}` or `{"prompt": …, "repo": …, "labels": […]}`, with an optional `"lane"`), from callers presenting that token as a bearer token: `202` with the item, `422` when refused. Without the variable the endpoint does not exist. |
+| `ynf serve [--listen <addr>] [--webhook-secret-env <var>] [--start-token-env <var>] [--lane <name>]...` | `sweep` every minute, until interrupted. With `--listen`, also receives GitHub webhooks at `POST /webhook/github` (and `GET /healthz`): each is verified against the secret in `--webhook-secret-env` (default `YNF_WEBHOOK_SECRET`; serve refuses to listen without one), de-duplicated by delivery id, and handled in order. A webhook is a hint: facts are probed fresh. When the variable named by `--start-token-env` (default `YNF_START_TOKEN`) is set, `POST /start` takes the same instruction as `ynf start --detach`, as JSON (`{"ref": …}` or `{"prompt": …, "repo": …, "labels": […]}`, with an optional `"lane"`, and `"vendor"`, `"model"`, `"effort"` or `"no_override": true` as the command's flags), from callers presenting that token as a bearer token: `202` with the item, `422` when refused; a refusal with a [`reason`](#exit-codes) is `{"error": {"reason": …, "message": …}}`. Without the variable the endpoint does not exist. |
 | `ynf handle --github-event <file> --github-event-name <name> [--lane <name>]...` | The CI-native host: handle one GitHub event, as a workflow's trigger gives it (`GITHUB_EVENT_PATH`, `GITHUB_EVENT_NAME`). A `schedule` or `workflow_dispatch` event runs the reconciliation sweep. `--lane`, repeatable, limits it as it does `sweep`: the sweep and its due items act on those lanes only, and an issue or pull request event steps only its items in those lanes. A workflow can run one lane on its own schedule. |
 | `ynf items ls` | Every tracked item: lane, state, pull request, reason. |
-| `ynf items show <item>` | The item document. Its `reason` is the latest decision's, including one that kept the item where it was, such as `proposed` with "CI pending". A settled item keeps the reason it was settled for. |
+| `ynf items show <item>` | The item document, with `override` when a start [gave one](#overriding-a-lane-for-one-ticket), and in `last_run` the `vendor`, `model` and `effort` the last run used (what the agent reported, else what it was asked for; none for a command, or a run that started no agent). Its `reason` is the latest decision's, including one that kept the item where it was, such as `proposed` with "CI pending". A settled item keeps the reason it was settled for. |
 | `ynf items log <item>` | Every decision, run, action and note, in order. |
 | `ynf items retry <item>` | Puts an escalated or quarantined item back to ready, clearing its counters. Refused for an item in any other state, and while another instance holds it. |
 | `ynf items release <item>` | Clears the item's lease, for one left by an instance that died, and makes the item due now so its work restarts at once. A settled item is only unleased. |
@@ -66,6 +66,31 @@ request. The host is the forge's own, so an issue on GitHub Enterprise Server is
 | `ynf shadow report [<shadow run id> \| --lane <lane>]` | The yield `y` (equivalent plus different-valid, over graded agent attempts) with its Wilson 95% interval, per repository and pooled; until attempts are graded, the automatic upper bound (converged and the diff gate would have accepted it, over attempted), labelled as an upper bound that is not graded. Also the outcomes, the superficial count, total and per-attempt cost, the pins (lane, policy hash, harness and its commit, image, ynh version, model, effort, and anything that differed between attempts), the grades of the human patches as a check on the grader, and the ynh check of the attempts: how many were checked, how many had a new finding, how many had a finding the baseline forgave, and a line for each attempt that had either (`checks` in the JSON). Lanes do not yet declare the human time `h`, so `y` is not compared with `y* = r / h`. `--format json` gives all of it. |
 | `ynf telemetry registry [--format json]` | Prints the OpenTelemetry names ynf emits under the `ynf.` prefix, and the standard ones it uses, as the registry embedded in the binary (an OpenTelemetry Weaver registry, in `telemetry/registry`). `json` gives the whole registry: its tool name and version, the pinned semantic-conventions release, every attribute, span, event and metric, and the cardinality limit of each metric attribute. `--format` may come before or after `telemetry`. |
 | `ynf replay <item> [--policy <file>]` | Recomputes every recorded decision from the facts recorded with it, under the recorded lane or the same-named lane in `<file>`, and says which differ. It does not probe GitHub or the tracker again: a replay needs no token and gives the same answer tomorrow. (Live decisions do read fresh facts; the facts they read are then recorded.) A `<file>` that is invalid alone is taken as the item's repository's own layer and merged over the configuration repository's lanes, as `lanes validate --repo` does. |
+
+## Overriding a lane for one ticket
+
+A lane fixes the vendor, model and effort of its runs. `ynf start` can choose them for one ticket
+without changing the lanes file:
+
+```sh
+ynf start owner/name#12 --vendor codex --effort high
+```
+
+- The override stays with the item. Every later run of it (after a CI failure, review feedback or a
+  retry) lays it over the lane as the lane is then. `ynf items show` gives it as `override`, and the
+  run's telemetry carries it (`ynf.override.*`) beside what the run used (`ynf.run.*`).
+- `start` again on the same ticket: the flags given replace the whole override for later runs, never
+  one in progress; no flags leave it as it is; `--no-override` removes it.
+- A vendor must be listed in the lane's [`run.ynh.vendors`](lanes.md#vendors-models-and-effort), and
+  every key listed for it must be set where ynf runs. Model and effort need no list. ynf passes
+  `model` to ynh unchanged, also after switching the vendor; if ynh has no model for a word, or the
+  vendor takes no effort, ynh refuses the run and its reason is in `last_run.detail`.
+- `start` refuses, with exit 33 and one of the reasons below, before it creates or changes anything:
+  `vendor_unlisted`, `key_unset`, `bad_effort`, `bad_model`, `not_ynh_lane` and `override_conflict`.
+- The process that runs the item checks again, since its environment and lanes may differ (a
+  `--detach`, or a lane changed since). A vendor the lane no longer lists, or a key not set there,
+  ends the run as `operator_error` with the reason. It never falls back to the lane's own vendor.
+- After a run ended that way, `start` with new flags stores them; `ynf items retry` runs the item again.
 
 ## Showing local files
 
@@ -190,6 +215,9 @@ following a symlink.
  {"op": "unset", "path": "/lanes/tidy/stop"}]
 ```
 
+Each `value` is decoded as JSON, so a string holds exactly what its JSON says, `\/` and surrogate
+pairs included.
+
 The changes are made together: all of them or none. Lists, and mappings given as a value, are
 replaced whole; a list entry cannot be changed alone. Unsetting `/lanes/<name>` removes the lane,
 which is what `lanes remove` does; a file cannot be left with no lane.
@@ -304,6 +332,7 @@ for a client to check before it calls. Entries are only added. An older ynf has 
 | `lanes-add` | `lanes add` and `lanes starters` |
 | `lanes-vendor-defaults` | `defaults.ynh.vendor`, `model` and `effort` in a [lanes file](lanes.md) |
 | `lanes-vendors` | `run.ynh.vendors`, the vendors a ticket may use |
+| `start-override` | `start --vendor`, `--model`, `--effort` and `--no-override`, and the same on `POST /start` |
 | `factory-title` | `title` and `description` in `factory.yaml`, shown by `factory show` |
 | `factory-edit` | `factory edit` |
 | `factory-init` | `factory init` |
@@ -322,7 +351,7 @@ Every decision (`decided`: item, event, state, reason), every run (`run started`
 | `30` | The config or a lanes file is invalid, or `doctor` found a problem. |
 | `31` | `sweep --until-settled` timed out before every item settled. |
 | `32` | `replay` found decisions that differ. |
-| `33` | `start` refused the item before creating anything: the reference does not resolve or cannot be read, the repository is not enrolled or reachable, or no lane takes it. |
+| `33` | `start` refused the item before creating anything: the reference does not resolve or cannot be read, the repository is not enrolled or reachable, or no lane takes it, or an [override](#overriding-a-lane-for-one-ticket) cannot be used. |
 | `34` | A file changed since it was shown (`--expect`). |
 
 With `--format json`, an error is `{"error": {"code": <exit code>, "message": "..."}}` on stdout.
@@ -345,6 +374,12 @@ have `problems`, a list of [findings](#findings). When a file given to the comma
 | `last_lane` | The changes would leave a file with no lane. Switch the lane off, or delete the file. | `30` |
 | `unwritable` | The file could not be written. | `30` |
 | `stale_file` | The file changed since it was shown (`--expect`). | `34` |
+| `vendor_unlisted` | `start --vendor` names a vendor the lane's `run.ynh.vendors` does not list. | `33` |
+| `key_unset` | A key listed for the vendor is not set where ynf runs. | `33` |
+| `bad_effort` | `--effort` is not `low`, `medium` or `high`. | `33` |
+| `bad_model` | `--model` is not a plain name. | `33` |
+| `not_ynh_lane` | The lane does not run ynh, so it takes no vendor, model or effort. | `33` |
+| `override_conflict` | An override and `--no-override` together. | `33` |
 
 ## Environment
 

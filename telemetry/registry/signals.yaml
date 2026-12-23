@@ -62,6 +62,11 @@ groups:
       - {ref: ynf.lane.harness, requirement_level: recommended}
       - {ref: ynf.lane.focus, requirement_level: recommended}
       - {ref: gen_ai.response.model, requirement_level: recommended}
+      - {ref: ynf.run.vendor, requirement_level: recommended}
+      - {ref: ynf.run.effort, requirement_level: recommended}
+      - {ref: ynf.override.vendor, requirement_level: recommended}
+      - {ref: ynf.override.model, requirement_level: recommended}
+      - {ref: ynf.override.effort, requirement_level: recommended}
       - {ref: ynf.outcome, requirement_level: required}
   - id: span.ynf.intake
     type: span

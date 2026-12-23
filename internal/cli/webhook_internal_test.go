@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/eyelock/ynf/internal/forge"
+	"github.com/eyelock/ynf/internal/item"
 	"github.com/eyelock/ynf/internal/tracker"
 	"io"
 	"log/slog"
@@ -163,6 +164,9 @@ func TestPostStart(t *testing.T) {
 		code        int
 		want        string
 	}{
+		{"s3cret", `{"ref":"o/r#5","vendor":"codex"}`, http.StatusUnprocessableEntity, `"reason":"not_ynh_lane"`},
+		{"s3cret", `{"ref":"o/r#5","effort":"max"}`, http.StatusUnprocessableEntity, `"reason":"bad_effort"`},
+		{"s3cret", `{"ref":"o/r#5","model":"opus","no_override":true}`, http.StatusUnprocessableEntity, `"reason":"override_conflict"`},
 		{"", `{"ref":"o/r#5"}`, http.StatusUnauthorized, "bearer token"},
 		{"wrong", `{"ref":"o/r#5"}`, http.StatusUnauthorized, "bearer token"},
 		{"s3cret", `{`, http.StatusBadRequest, "start"},
@@ -185,5 +189,17 @@ func TestPostStart(t *testing.T) {
 	}
 	if due, _ := st.Due(context.Background(), time.Now().Add(time.Second), 10); len(due) != 2 {
 		t.Fatalf("both instructions should be due for the loop: %v", due)
+	}
+}
+
+// TestPostStartTakesAnOverride: POST /start stores what the command's flags would.
+func TestPostStartTakesAnOverride(t *testing.T) {
+	req, err := startRequest(&engine.Engine{}, []byte(`{"prompt":"p","repo":"o/r","vendor":"codex","model":"deep","effort":"low"}`))
+	want := item.Override{Vendor: "codex", Model: "deep", Effort: "low"}
+	if err != nil || req.Override != want || req.NoOverride || !req.Detach {
+		t.Fatalf("%+v %v", req, err)
+	}
+	if req, err = startRequest(&engine.Engine{}, []byte(`{"prompt":"p","repo":"o/r","no_override":true}`)); err != nil || !req.NoOverride {
+		t.Fatalf("%+v %v", req, err)
 	}
 }

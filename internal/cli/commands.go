@@ -542,8 +542,12 @@ func (a *app) items(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		j, _ := json.MarshalIndent(it, "", "  ")
-		return a.out(it, string(j))
+		shown, err := shownItemOf(ctx, e, it)
+		if err != nil {
+			return err
+		}
+		j, _ := json.MarshalIndent(shown, "", "  ")
+		return a.out(shown, string(j))
 	case "log":
 		log, err := e.Store.Log(ctx, k)
 		if err != nil {
