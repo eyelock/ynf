@@ -221,3 +221,29 @@ func TestVersionListsLanesEdit(t *testing.T) {
 		t.Error(out)
 	}
 }
+
+// A guard that does not compile is reported by validate and show --file, and edit and set refuse it.
+func TestLanesBadGuard(t *testing.T) {
+	const bad = "    guards: {eligible: 'facts.ticket.('}\n"
+	good := writeFile(t, "good.yaml", editFile)
+	broken := writeFile(t, "broken.yaml", editFile+bad)
+	if code, _, stderr := runStdin(t, "", "lanes", "validate", "--file", broken); code != ExitPolicy || !strings.Contains(stderr, "lane b: guards.eligible") {
+		t.Errorf("validate: %d %s", code, stderr)
+	}
+	if code, out, _ := runStdin(t, "", "--format", "json", "lanes", "show", "--file", broken); code != 0 ||
+		!strings.Contains(out, `"bad_guard"`) || !strings.Contains(out, `"/lanes/b/guards/eligible"`) {
+		t.Errorf("show: %d %s", code, out)
+	}
+	for _, args := range [][]string{
+		{"lanes", "edit", "--file", good},
+		{"lanes", "set", "--file", good, "b", "guards.eligible=facts.ticket.("},
+	} {
+		code, v := editJSON(t, `[{"op":"set","path":"/lanes/b/guards/eligible","value":"facts.ticket.("}]`, args...)
+		if code == 0 || v.Saved || len(v.Error.Problems) != 1 || v.Error.Problems[0]["code"] != "bad_guard" {
+			t.Errorf("%v: %d %+v", args, code, v)
+		}
+	}
+	if contents(t, good) != editFile {
+		t.Error("a refused edit changed the file")
+	}
+}

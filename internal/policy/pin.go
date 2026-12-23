@@ -224,7 +224,7 @@ func (f *File) Pins() map[string]Pin {
 }
 
 // check refuses what the schema cannot: a harness that looks like a pin and is not a usable one,
-// and a vendors list the lane's own vendor is not in.
+// a vendors list the lane's own vendor is not in, and a guard that does not compile.
 func (f *File) check() error {
 	problems, errs := f.laneRuleProblems()
 	if len(errs) == 0 {
@@ -236,8 +236,11 @@ func (f *File) check() error {
 // laneRuleProblems is every problem check refuses.
 func (f *File) laneRuleProblems() (problems []Problem, errs []error) {
 	problems, errs = f.harnessProblems()
-	more, moreErrs := f.vendorProblems()
-	return append(problems, more...), append(errs, moreErrs...)
+	for _, rule := range []func() ([]Problem, []error){f.vendorProblems, f.guardProblems} {
+		more, moreErrs := rule()
+		problems, errs = append(problems, more...), append(errs, moreErrs...)
+	}
+	return problems, errs
 }
 
 // harnessProblems is every lane's harness that cannot be used, and the same as errors.

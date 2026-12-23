@@ -6,6 +6,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -146,8 +147,8 @@ lanes:
     when: {converged: open_pr}
     guards:
       eligible: >
-        a &&
-        b
+        facts.a &&
+        facts.b
 
   # the second
   two:
@@ -161,8 +162,8 @@ lanes:
 
 func TestEditFoldedTextFlowAndRemovingLanes(t *testing.T) {
 	wantDiff(t, twoLanes, all(set("/lanes/one/attempts", "2")), nil, []string{"    attempts: 2"})
-	wantDiff(t, twoLanes, all(set("/lanes/one/guards/eligible", `"a || b"`)),
-		[]string{"      eligible: >", "        a &&", "        b"}, []string{"      eligible: a || b"})
+	wantDiff(t, twoLanes, all(set("/lanes/one/guards/eligible", `"facts.a || facts.b"`)),
+		[]string{"      eligible: >", "        facts.a &&", "        facts.b"}, []string{"      eligible: facts.a || facts.b"})
 	wantDiff(t, twoLanes, all(set("/lanes/two/run/command/argv", `["b","c d"]`)),
 		[]string{"    run: {command: {argv: [a]}}"}, []string{"    run: {command: {argv: [b, c d]}}"})
 	wantDiff(t, twoLanes, all(set("/lanes/two/run/runner", `"command"`)),
@@ -281,6 +282,33 @@ func TestEditSaysWhatIsInherited(t *testing.T) {
 	e, err = edit(t, doc, "", all(unset("/lanes/a/attempts"), unset("/lanes/a/labels/on_done")))
 	if err != nil || e.Changed || !slices.Equal(noticeCodes(e), []string{NoticeNothingToUnset, NoticeNothingToUnset}) {
 		t.Fatalf("%v %+v", err, e)
+	}
+}
+
+// A guard is compiled as a decision compiles it: a bad one is a problem, and is not brought in.
+func TestABadGuard(t *testing.T) {
+	const at = "/lanes/two/guards/eligible"
+	for _, expr := range []string{"facts.ticket.(", "1 + 1", "nothing"} {
+		bad := refused(t, twoLanes, "", all(set(at, strconv.Quote(expr))), ReasonInvalid)
+		if len(bad) != 1 || bad[0].Code != CodeBadGuard || bad[0].Path != at || bad[0].Message == "" {
+			t.Errorf("%s: %+v", expr, bad)
+		}
+		doc := twoLanes + "    guards: {eligible: " + strconv.Quote(expr) + "}\n"
+		if _, err := Load([]byte(doc)); err == nil || !strings.Contains(err.Error(), "lane two: guards.eligible") {
+			t.Errorf("%s: load: %v", expr, err)
+		}
+		s, err := Show([]byte(doc), nil)
+		if err != nil || s.Complete || len(s.Problems) != 1 || s.Problems[0].Path != at {
+			t.Errorf("%s: show: %v %+v", expr, err, s)
+		}
+		// A file that holds one can still be edited, but not to another bad one.
+		if _, err := edit(t, doc, "", all(set("/lanes/one/attempts", "2"))); err != nil {
+			t.Errorf("%s: %v", expr, err)
+		}
+		refused(t, doc, "", all(set(at, `"also bad ("`)), ReasonInvalid)
+		if e, err := edit(t, doc, "", all(set(at, `"true"`))); err != nil || !e.Shown.Complete {
+			t.Errorf("%s: mend: %v", expr, err)
+		}
 	}
 }
 

@@ -89,6 +89,11 @@ into its entry: whatever stays there reaches every run. The harness must list ea
 | `vendor_unnamed` | has `run.ynh.vendors` and names no vendor, on the lane or in `defaults.ynh` |
 | `vendor_unlisted` | names a vendor that is not in its `run.ynh.vendors` |
 
+A `guards.eligible` is compiled when the file is read, as it is when a ticket is decided. One that
+does not compile, or whose result is not a boolean, is refused: `ynf lanes validate` refuses it,
+`ynf lanes show --file` lists it in `problems` with the code `bad_guard`, an edit that brings one in
+is refused, and ynf does not load a lanes file that holds one.
+
 ## What guards see of a pull request
 
 `guards.eligible` reads `facts.pr`, read fresh before every decision. Its fields:

@@ -42,7 +42,9 @@ const (
 	// lane nor in defaults.ynh.
 	CodeVendorUnnamed = "vendor_unnamed"
 	// CodeVendorUnlisted is a lane whose own vendor is not in its run.ynh.vendors.
-	CodeVendorUnlisted    = "vendor_unlisted"
+	CodeVendorUnlisted = "vendor_unlisted"
+	// CodeBadGuard is a guards.eligible that does not compile to a boolean.
+	CodeBadGuard          = "bad_guard"
 	CodeNotAMapping       = "not_a_mapping"
 	CodeBaseNotAMapping   = "base_not_a_mapping"
 	CodeMultiDocument     = "multiple_documents"
@@ -88,7 +90,7 @@ const (
 var Codes = []string{
 	CodeMissing, CodeUnknownKey, CodeWrongType, CodeWrongValue, CodeBadFormat, CodeOutOfRange, CodeTooFew,
 	CodeDuplicate, CodeNotAllowed, CodeBadName, CodeNeedsOneOf, CodeBadPin, CodeUnresolvableFocus,
-	CodeVendorUnnamed, CodeVendorUnlisted,
+	CodeVendorUnnamed, CodeVendorUnlisted, CodeBadGuard,
 	CodeNotAMapping, CodeBaseNotAMapping, CodeMultiDocument, CodeBaseMultiDocument, CodeNotYAML, CodeInvalid,
 	CodeBaseNotGiven, CodePinnedRefNotRead, CodeHarnessNotRead, CodeServicesNotContacted, CodeNameNotChecked,
 	CodeVendorNotSet, CodeRunnerNotSet, CodeUsesAnchors, CodeIncompleteLane,
