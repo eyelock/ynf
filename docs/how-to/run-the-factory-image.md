@@ -13,6 +13,27 @@ Build your harness onto it with ynh, which gives the factory flavour of your har
 ynh image <harness> --base ghcr.io/eyelock/ynf-factory:<version> --entrypoint agent
 ```
 
+The harness must be accepted on the machine that builds: review it with `ynh trust show <harness>`,
+then `ynh trust accept <harness>`. The image carries that acceptance.
+
+## Upgrade from a factory image with ynh 0.18
+
+ynh 0.19 records more in an acceptance than 0.18 did, so what you accepted before no longer counts.
+After you upgrade the ynh that builds your images to 0.19.1:
+
+1. List what reads `changed`: `ynh trust`.
+2. For each harness, review it with `ynh trust show <harness>`, then `ynh trust accept <harness>`.
+3. Rebuild every harness image on the new `ynf-factory` base. An acceptance baked into an image by an
+   older ynh is refused by the new one, and the other way round: the ynh that builds and the ynh in
+   the base must both be 0.19.0 or later.
+
+For an image built from a folder or a Git source (`ynh image <name> --from <source>`), there is
+nothing to accept first: build again with `--trust`, after reviewing the source. A Git source also
+needs `--ref <40-character commit SHA>`.
+
+Do the same on any machine that runs ynf with installed harnesses, before you restart anything
+unattended.
+
 To try unreleased versions, `make factory-image YNH_SRC=<ynh checkout> YNM_SRC=<ynm checkout>`
 builds `ynf-factory:dev` from your checkouts.
 

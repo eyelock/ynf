@@ -105,7 +105,7 @@ e2e: reset
 e2e-only: settings
 	cd e2e && go run . -root .. -repo $(SANDBOX_REPO) -factory $(SANDBOX_FACTORY_REPO) -lanes $(LANES) -hide-ynh=$(HIDE_YNH) -shadow=$(SHADOW) -gate=$(GATE)
 
-YNH_BASE ?= ghcr.io/eyelock/ynh:0.18.2
+YNH_BASE ?= ghcr.io/eyelock/ynh:0.19.1
 # The golangci-lint release the agent image installs: the one pin ynf's own builds read, .golangci-lint-version.
 GOLANGCI_LINT_VERSION := $(shell cat ../.golangci-lint-version)
 YNH_SRC ?=
@@ -139,6 +139,6 @@ e2e-factory: reset
 	@set -e; ctx=$$(mktemp -d); trap 'rm -rf "$$ctx"' EXIT; \
 	cp images/agent/Dockerfile "$$ctx/"; mkdir -p "$$ctx/ynh"; \
 	docker build -q --build-arg YNH_BASE=$(FACTORY_BASE) --build-arg GOLANGCI_LINT_VERSION=$(GOLANGCI_LINT_VERSION) -t ynf-sandbox-agent:factory "$$ctx" >/dev/null; \
-	ynh image ynf-sandbox --from seed --base ynf-sandbox-agent:factory --entrypoint agent --tag $(FACTORY_HARNESS) >/dev/null; \
+	ynh image ynf-sandbox --from seed --base ynf-sandbox-agent:factory --entrypoint agent --tag $(FACTORY_HARNESS) --trust >/dev/null; \
 	echo "built $(FACTORY_HARNESS) on $(FACTORY_BASE)"
 	cd e2e && go run . -root .. -repo $(SANDBOX_REPO) -factory $(SANDBOX_FACTORY_REPO) -lanes $(FACTORY_LANES) -shadow=$(SHADOW_AFTER_RESET) -gate=false -image $(FACTORY_HARNESS)
