@@ -166,6 +166,7 @@ never on `message`, which is English for a person and may change. `path` is a
 | `unresolvable_focus` | is a focus of a harness ynf cannot read. |
 | `vendor_unnamed` | is the vendor of a lane with `run.ynh.vendors` that names none, on the lane or in `defaults.ynh`. |
 | `vendor_unlisted` | is a vendor that is not in the lane's `run.ynh.vendors`. |
+| `bad_guard` | is a `guards.eligible` that does not compile as CEL, or whose result is not a boolean; the message is the compiler's. |
 | `not_a_mapping` | `--file` is not a mapping, so it cannot be laid over `--base`. |
 | `base_not_a_mapping` | `--base` is not a mapping, so nothing can be laid over it. |
 | `multiple_documents` | the file holds more than one YAML document. ynf reads only the first, and cannot edit the file. |

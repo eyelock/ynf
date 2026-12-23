@@ -89,6 +89,11 @@ into its entry: whatever stays there reaches every run. The harness must list ea
 | `vendor_unnamed` | has `run.ynh.vendors` and names no vendor, on the lane or in `defaults.ynh` |
 | `vendor_unlisted` | names a vendor that is not in its `run.ynh.vendors` |
 
+A `guards.eligible` is compiled when the file is read, as it is when a ticket is decided. One that
+does not compile, or whose result is not a boolean, is refused: `ynf lanes validate` refuses it,
+`ynf lanes show --file` lists it in `problems` with the code `bad_guard`, an edit that brings one in
+is refused, and ynf does not load a lanes file that holds one.
+
 **One ticket's override.** [`ynf start`](cli.md#overriding-a-lane-for-one-ticket) can give one ticket
 its own vendor, model and effort over the lane's. A vendor must be one the lane lists here, so a lane
 with no `vendors` takes none; model and effort need no list. The vendor the ticket uses decides what
