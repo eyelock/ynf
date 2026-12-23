@@ -42,6 +42,7 @@ const (
 	ExitUnsettled    = 31 // sweep --until-settled timed out
 	ExitDifferences  = 32 // replay found decisions that differ
 	ExitStartRefused = 33 // start refused the item before creating anything
+	ExitStale        = 34 // the file changed since it was shown (--expect)
 )
 
 const usage = `ynf: the outer loop around agent runs
@@ -51,6 +52,15 @@ Usage:
   ynf doctor
   ynf lanes validate [--file lanes.yaml] [--repo owner/name]
   ynf lanes show --repo owner/name [lane]
+  ynf lanes show --file <path> [--base <path>] [lane]    (local files only: no config, no network)
+  ynf lanes edit --file <path> [--base <path>] [--expect <fingerprint>] [--dry-run]   (changes as JSON on standard input)
+  ynf lanes set|unset <lane>|--defaults <key>[=<value>]... --file <path>    lanes remove <lane> --file <path>
+  ynf lanes add <name> --starter <starter>|--copy <lane>|--from <file> <lane> --file <path> [--base <path>] [--expect <fingerprint>] [--dry-run]
+  ynf lanes starters            the lanes built in, for lanes add --starter
+  ynf factory show --file <path>
+  ynf factory edit --file <path> [--expect <fingerprint>] [--dry-run]   (changes as JSON on standard input)
+  ynf factory init [<folder>] --repo <owner/name>... [--title <text>] [--description <text>] [--dry-run]
+  ynf schema lanes|factory      the JSON schema this ynf checks those files against
   ynf sweep [--until-settled] [--timeout 20m] [--interval 15s] [--lane name]...
   ynf serve [--interval 1m] [--listen :8080 [--webhook-secret-env YNF_WEBHOOK_SECRET] [--start-token-env YNF_START_TOKEN]] [--lane name]...
   ynf start <ref> [--repo host/owner/name] [--lane name] [--auto-approve edits|all] [--detach]
@@ -154,11 +164,21 @@ func RunIn(ctx context.Context, args []string, stdin io.Reader, stdout, stderr i
 	}
 	switch cmd {
 	case "version":
-		err = a.out(map[string]string{"version": ynf.Version}, "ynf "+ynf.Version)
+		if _, err = a.parseAnywhere(a.flags("version"), rest); err != nil {
+			break
+		}
+		err = a.out(struct {
+			Version  string   `json:"version"`
+			Features []string `json:"features"`
+		}{ynf.Version, features}, "ynf "+ynf.Version)
 	case "doctor":
 		err = a.doctor(ctx)
 	case "lanes":
 		err = a.lanesCmd(ctx, rest)
+	case "factory":
+		err = a.factoryCmd(rest)
+	case "schema":
+		err = a.schema(rest)
 	case "sweep":
 		err = a.sweep(ctx, rest, false)
 	case "serve":
@@ -236,7 +256,7 @@ func (a *app) exit(err error) int {
 		code = ce.code
 	}
 	if a.format == "json" {
-		_ = json.NewEncoder(a.stdout).Encode(map[string]any{"error": map[string]any{"code": code, "message": err.Error()}})
+		_ = json.NewEncoder(a.stdout).Encode(map[string]any{"error": errorBody(code, err)})
 	} else {
 		_, _ = fmt.Fprintln(a.stderr, "ynf:", err)
 	}

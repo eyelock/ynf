@@ -286,6 +286,17 @@ lanes:
 	}
 }
 
+func TestLoadFactoryTitleAndDescription(t *testing.T) {
+	f, err := policy.LoadFactory([]byte("version: 1\ntitle: Docs\ndescription: |\n  Writes the docs.\nrepos: [o/r]\n"))
+	if err != nil || f.Title != "Docs" || f.Description != "Writes the docs.\n" {
+		t.Fatalf("%+v %v", f, err)
+	}
+	f, err = policy.LoadFactory([]byte("version: 1\nrepos: [o/r]\n"))
+	if err != nil || f.Title != "" || f.Description != "" {
+		t.Fatalf("%+v %v", f, err)
+	}
+}
+
 func TestLoadFactory(t *testing.T) {
 	f, err := policy.LoadFactory([]byte("version: 1\nrepos: [o/r, github.example.internal/example-org/x]\n" +
 		"forges:\n  ghe: {provider: github, url: https://github.example.internal, token_env: GHE_TOKEN}\n" +
@@ -373,5 +384,15 @@ func TestACommandsImageWinsOnlyForTheCommandRunner(t *testing.T) {
 	}
 	if (policy.Run{Image: "a"}).ImageFor("command") != "a" {
 		t.Fatal("no command block")
+	}
+}
+
+// TestLaneVendors: the schema lists the backends ynh agent run has.
+func TestLaneVendors(t *testing.T) {
+	for vendor, ok := range map[string]bool{"claude": true, "codex": true, "cursor": true, "opencode": true, "copilot": false} {
+		doc := "version: 1\nlanes:\n  x:\n    kind: originate\n    intake: [{github.search: q, every: 5m}]\n    run: {ynh: {harness: ., vendor: " + vendor + "}}\n    when: {converged: open_pr}\n"
+		if _, err := policy.Load([]byte(doc)); (err == nil) != ok {
+			t.Errorf("%s: accepted %v, want %v (%v)", vendor, err == nil, ok, err)
+		}
 	}
 }

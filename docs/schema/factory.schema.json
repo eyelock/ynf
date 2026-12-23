@@ -16,6 +16,14 @@
     "version": {
       "const": 1
     },
+    "title": {
+      "type": "string",
+      "description": "Optional. The factory's name, for a tool to show. ynf does not act on it."
+    },
+    "description": {
+      "type": "string",
+      "description": "Optional. What the factory is for, for a tool to show. ynf does not act on it."
+    },
     "repos": {
       "type": "array",
       "minItems": 1,

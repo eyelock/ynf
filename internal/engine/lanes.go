@@ -225,7 +225,7 @@ func (e *Engine) checkStops(ctx context.Context, repo string, lane policy.Lane, 
 	}
 	min := lane.Stop.MinSample
 	if min == 0 {
-		min = 20
+		min = policy.BuiltinMinSample
 	}
 	for _, s := range stats {
 		if s.Repo != repo || s.Lane != lane.Name || s.Paused {

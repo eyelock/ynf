@@ -27,8 +27,12 @@ func isJob(cmd string, rest []string) bool {
 }
 
 // readsConfigEarly reports whether a command's telemetry depends on the configuration, which is
-// then read before telemetry is set up. lanes validate takes a file, not the configuration.
+// then read before telemetry is set up. lanes validate takes a file, not the configuration, and
+// so do the commands that show a local file.
 func readsConfigEarly(cmd string, rest []string) bool {
+	if readsLocalFile(cmd, rest) {
+		return false
+	}
 	return cmd != "lanes" || len(rest) == 0 || rest[0] != "validate"
 }
 

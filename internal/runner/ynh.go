@@ -31,12 +31,12 @@ var ynhOutcomes = map[int]string{
 }
 
 // ModelHosts are the API hosts each vendor's CLI needs. The egress proxy allows the lane's vendor's
-// without the lane listing them (ADR-007).
+// without the lane listing them (ADR-007). opencode has none here: its host depends on the model
+// provider it is set up with, so its lane lists it in run.egress.allow.
 var ModelHosts = map[string][]string{
-	"claude":  {"api.anthropic.com"},
-	"codex":   {"api.openai.com"},
-	"cursor":  {"api2.cursor.sh"},
-	"copilot": {"api.githubcopilot.com", "api.github.com"},
+	"claude": {"api.anthropic.com"},
+	"codex":  {"api.openai.com"},
+	"cursor": {"api2.cursor.sh"},
 }
 
 // CoAuthorAddresses are the addresses for a commit's Co-Authored-By trailer, by vendor. ynf adds an
@@ -55,7 +55,8 @@ func CoAuthorAddress(r Result) string {
 	return CoAuthorAddresses[vendor]
 }
 
-// Vendor is the lane's vendor, claude unless it says otherwise.
+// Vendor is the lane's vendor, claude unless it says otherwise, as ynh agent run has it with no
+// --backend.
 func (y YnhRunner) Vendor() string {
 	if y.Cfg.Vendor == "" {
 		return "claude"
@@ -92,6 +93,11 @@ func (y YnhRunner) Command(s Spec) ([]string, error) {
 	}
 	if y.Cfg.Sandbox != "" {
 		argv = append(argv, "--sandbox", y.Cfg.Sandbox)
+	}
+	// ynh agent run takes the vendor CLI from --backend alone: it reads neither YNH_VENDOR nor the
+	// harness's default_vendor.
+	if y.Cfg.Vendor != "" {
+		argv = append(argv, "--backend", y.Cfg.Vendor)
 	}
 	if y.Cfg.Model != "" {
 		argv = append(argv, "--model", y.Cfg.Model)

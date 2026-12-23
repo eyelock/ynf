@@ -223,13 +223,35 @@ func (f *File) Pins() map[string]Pin {
 	return out
 }
 
-// checkHarnesses refuses a lane whose harness looks like a pin and is not a usable one.
-func (f *File) checkHarnesses() error {
+// check refuses what the schema cannot: a harness that looks like a pin and is not a usable one,
+// and a vendors list the lane's own vendor is not in.
+func (f *File) check() error {
+	problems, errs := f.laneRuleProblems()
+	if len(errs) == 0 {
+		return nil
+	}
+	return &InvalidError{msg: errs[0].Error(), Problems: problems}
+}
+
+// laneRuleProblems is every problem check refuses.
+func (f *File) laneRuleProblems() (problems []Problem, errs []error) {
+	problems, errs = f.harnessProblems()
+	more, moreErrs := f.vendorProblems()
+	return append(problems, more...), append(errs, moreErrs...)
+}
+
+// harnessProblems is every lane's harness that cannot be used, and the same as errors.
+func (f *File) harnessProblems() (problems []Problem, errs []error) {
+	add := func(code, lane, key string, err error) {
+		errs = append(errs, err)
+		problems = append(problems, Problem{code, Pointer("lanes", lane, "run", "ynh", key), err.Error()})
+	}
 	for _, name := range f.Names() {
 		if y := f.Lanes[name].Run.Ynh; y != nil {
 			_, isPin, err := ParsePin(y.Harness)
 			if err != nil {
-				return fmt.Errorf("lane %s: run.ynh.%w", name, err)
+				add(CodeBadPin, name, "harness", fmt.Errorf("lane %s: run.ynh.%w", name, err))
+				continue
 			}
 			// An installed id carries a version (@) and is no pin. ynf never reads one on the
 			// host (the process executor), so it cannot resolve a focus there and the run
@@ -237,9 +259,9 @@ func (f *File) checkHarnesses() error {
 			// image's own ynh reads the id and its focus, so those lanes pass. An id with no
 			// version looks like a folder path, which only the run can tell apart.
 			if !isPin && y.Focus != "" && f.Lanes[name].Run.Executor == "process" && strings.Contains(y.Harness, "@") {
-				return fmt.Errorf("lane %s: focus %q: the harness %s cannot be read, so its focus cannot be resolved: use a folder in the repository or a pinned harness", name, y.Focus, y.Harness)
+				add(CodeUnresolvableFocus, name, "focus", fmt.Errorf("lane %s: focus %q: the harness %s cannot be read, so its focus cannot be resolved: use a folder in the repository or a pinned harness", name, y.Focus, y.Harness))
 			}
 		}
 	}
-	return nil
+	return problems, errs
 }
