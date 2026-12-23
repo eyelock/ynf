@@ -337,6 +337,34 @@ func TestEditRefuses(t *testing.T) {
 	}
 }
 
+// Values are decoded as JSON: YAML refuses \/ and surrogate pairs, and each type is kept.
+func TestParseChangesDecodesValuesAsJSON(t *testing.T) {
+	for in, want := range map[string]any{
+		`"a\/b == \"x\""`:                `a/b == "x"`,
+		`"\ud83d\ude00"`:                 "😀",
+		`"2"`:                            "2",
+		`2`:                              2,
+		`1.5`:                            1.5,
+		`1e3`:                            1000.0,
+		`true`:                           true,
+		`"true"`:                         "true",
+		`null`:                           nil,
+		`[]`:                             []any{},
+		`{}`:                             map[string]any{},
+		`{"z":["a\/b",1,{}],	"a":false}`: map[string]any{"z": []any{"a/b", 1, map[string]any{}}, "a": false},
+	} {
+		list, err := ParseChanges([]byte(`[{"op":"set","path":"/defaults/x","value":` + in + `}]`))
+		if err != nil {
+			t.Errorf("%s: %v", in, err)
+			continue
+		}
+		var got any
+		if err := list[0].Value.Decode(&got); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %#v %v, want %#v", in, got, err, want)
+		}
+	}
+}
+
 func TestComments(t *testing.T) {
 	got := comments([]byte("# head\na: 'x # no'  # one\nb: [ # two\n  \"# no\", y#no\n]\nc: | # three\n  # text\nd: it's # four\n"))
 	want := []string{"# head", "# one", "# two", "# three", "# four"}

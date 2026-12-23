@@ -214,6 +214,9 @@ following a symlink.
  {"op": "unset", "path": "/lanes/tidy/stop"}]
 ```
 
+Each `value` is decoded as JSON, so a string holds exactly what its JSON says, `\/` and surrogate
+pairs included.
+
 The changes are made together: all of them or none. Lists, and mappings given as a value, are
 replaced whole; a list entry cannot be changed alone. Unsetting `/lanes/<name>` removes the lane,
 which is what `lanes remove` does; a file cannot be left with no lane.

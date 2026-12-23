@@ -161,6 +161,23 @@ func TestLanesSetUnsetAndRemove(t *testing.T) {
 	}
 }
 
+// Encoders that escape / and write characters as surrogate pairs send valid JSON that YAML
+// does not read.
+func TestEditsDecodeValuesAsJSON(t *testing.T) {
+	const text = `"a\/b \ud83d\ude00"`
+	for _, c := range []struct{ kind, doc, path, value string }{
+		{"lanes", editFile, "/lanes/a/run/command/argv", "[" + text + "]"},
+		{"factory", "version: 1\nrepos:\n  - o/a\n", "/description", text},
+	} {
+		file := writeFile(t, c.kind+".yaml", c.doc)
+		code, v := editJSON(t, `[{"op":"set","path":"`+c.path+`","value":`+c.value+`}]`, c.kind, "edit", "--file", file)
+		got, err := os.ReadFile(file)
+		if code != 0 || err != nil || !strings.Contains(string(got), "a/b 😀") {
+			t.Errorf("%s: %d %+v %v\n%s", c.kind, code, v.Error, err, got)
+		}
+	}
+}
+
 func TestLanesEditRefusals(t *testing.T) {
 	file := writeFile(t, "lanes.yaml", editFile)
 	badBase := writeFile(t, "base.yaml", "a: [")
