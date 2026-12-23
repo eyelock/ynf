@@ -168,7 +168,7 @@ func (s *Spool) cleanOne(id string, o owner, capture string, job *budget) (int, 
 	} else {
 		removeBacking(o.Backing) // the image is there, and the volume is not
 	}
-	_ = os.Remove(dir) // not empty only when a file was over the capture limit: it stays
+	s.removeVolumeDir(id) // not empty only when a file was over the capture limit: it stays
 	return n, nil
 }
 

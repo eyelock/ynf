@@ -30,7 +30,7 @@ the folder the file is in.
 | `memory.endpoint` | none | The hosted ynm's MCP endpoint, for `transport: http`. |
 | `memory.token_env` | none | The variable holding the bearer token for `transport: http`, such as a machine token from your identity provider's client-credentials grant; its subject is the writer in ynm's audit log. A shared static token names no one, so every worker's writes are recorded as `token:static`; records still land in ynf's namespace. ynf refuses to start without it. |
 | `memory.level` | `personal`; `distributed` over http | The level ynf writes at. A shared store keeps nothing at the personal level, so writes to one say `distributed`. |
-| `telemetry.spool` | none | The spool root (ADR-011), relative to the file's folder. ynf writes its own telemetry to `factory/` under it, gives each run a folder at `runs/<run id>/` and a manifest at `manifests/<run id>.json`, and starts each run with `YNR_SPOOL` set to its own folder. Put it on a filesystem of its own, apart from `work_dir` and the store, such as a tmpfs (ADR-007). Without it, ynf writes where the environment says, as [See ynf in OpenTelemetry](../how-to/see-ynf-in-opentelemetry.md) describes. |
+| `telemetry.spool` | none | The spool root (ADR-011), relative to the file's folder. ynf writes its own telemetry to `factory/` under it, gives each run a folder at `runs/<run id>/` and a manifest at `manifests/<run id>.json`, and starts each run with `YNR_SPOOL` set to its own folder. Put it on a filesystem of its own, apart from `work_dir` and the store, such as a tmpfs (ADR-007). With the collector off, ynf keeps `runs/` within a limit ([Run folders under the spool root](#run-folders-under-the-spool-root)). Without it, ynf writes where the environment says, as [See ynf in OpenTelemetry](../how-to/see-ynf-in-opentelemetry.md) describes. |
 | `telemetry.run_quota` | `64MiB` | How large a run's folder may grow (`KiB`, `MiB` or `GiB`). Where the host allows it the folder is a volume of its own of that size, and a write past it fails, and a volume left by a ynf that was killed is cleaned up by the next job at its start, which keeps its spool files in the run capture first; elsewhere ynf removes the largest files from it, which bounds a flood but is not a hard limit. ADR-007 says which executor and host gets which. The size is also written to each run's manifest as `run_quota_bytes`, and `ynr serve` stops reading a run folder that exceeds it. |
 | `telemetry.collector.enabled` | `false` | Start `ynr serve` on the spool for the length of a factory job (below). Off by default, and never turned on because `ynr` was found (ADR-012). Needs `telemetry.spool`, `collector.id` and an upstream. |
 | `telemetry.collector.id` | required when enabled | The collector's identity: the runner pool or the host the job runs on, stable from one job to the next. Never the job's own id. Lower-case letters, digits, `.`, `_` and `-`, as `ynr serve` asks. |
@@ -74,6 +74,28 @@ repository permissions, which is a reading of the code and not a tested list:
 | Checks: read | Check runs on a head commit. |
 | Commit statuses: read | Commit statuses on a head commit. |
 | Administration: read | Branch protection's required checks. Optional: without it ynf reads the rulesets, and when neither can be read every check gates a pull request (`ynf doctor` says so). |
+
+## Run folders under the spool root
+
+With `telemetry.collector.enabled` off, a run's folder and manifest stay under the spool root after
+it ends, so that a `ynr serve` of your own can ship them. ynf keeps them within a limit: at the end
+of a run, while `runs/` holds more than 256 MiB or 50,000 files, it removes the oldest ended runs,
+each with its manifest. It does this for `runs/` alone; the limit does not count `factory/`.
+
+- A run has ended when ynf marked it so, with `manifests/<run id>.ended`. A run with no mark, such
+  as one whose ynf was killed, counts as ended once nothing in its folder has been written to for 7
+  days. A run that is still going is never removed.
+- Each removal is counted in `manifests/.ynf.trim`, one JSON line for each pass:
+  `{"pass","at","files","bytes","through"}`, where `through` is the modification time of the newest
+  file removed. A pass that removes less than it first counted adds a second line with the same
+  `pass`, and the last line of a pass is the true one. Where the line cannot be written, nothing is
+  removed.
+- Removing a run loses what nothing has shipped, apart from what is in the run capture.
+- With the collector on, ynf removes nothing: `ynr serve` ships the files. ynf also removes nothing
+  while a `ynr serve` it started is running.
+
+A run whose folder is a volume of its own (`telemetry.run_quota`) leaves neither folder nor
+manifest behind: both are removed when the volume is taken away.
 
 ## A factory job with the collector on
 

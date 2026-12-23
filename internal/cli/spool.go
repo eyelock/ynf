@@ -68,6 +68,7 @@ func (a *app) startJob(log *slog.Logger) {
 	}
 	a.spool.Log = log
 	a.spool.Volumes = hostVolumes() // a hard quota per run where the host allows one
+	a.spool.Collector = a.tsettings.Collector.Enabled
 	a.eng.Spool = a.spool
 	if a.job {
 		// A ynf that was killed leaves its run volumes mounted; a job takes them away before it
