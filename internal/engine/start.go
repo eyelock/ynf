@@ -30,15 +30,23 @@ type StartRequest struct {
 	Repo   string      // owner/name on the forge; a GitHub issue's own repository when empty
 	Lane   string      // empty: the repository's only originate lane
 	Detach bool        // only record it, for a running ynf serve to step
+	// Override replaces the item's override for later runs; empty leaves it as it is.
+	Override   item.Override
+	NoOverride bool // remove the item's override
 }
 
 // RefusedError is an instruction ynf refused before creating anything: the reference, the
 // tracker, the repository or the lane did not check out.
-type RefusedError struct{ Reason string }
+type RefusedError struct {
+	Reason string // for a person
+	Code   string // stable, for the refusals that have one
+}
 
 func (r *RefusedError) Error() string { return r.Reason }
 
-func refuse(format string, args ...any) error { return &RefusedError{fmt.Sprintf(format, args...)} }
+func refuse(format string, args ...any) error {
+	return &RefusedError{Reason: fmt.Sprintf(format, args...)}
+}
 
 // Start carries out an instruction. It resolves the ticket, checks where its code goes and that a
 // lane takes it, and fails before creating anything if any check does. Then it creates the item,
@@ -50,6 +58,9 @@ func (e *Engine) Start(ctx context.Context, req StartRequest) (item.Item, error)
 	}
 	if len(req.Labels) > 0 && req.Prompt == "" {
 		return item.Item{}, refuse("labels are for a prompt; a ticket has its own")
+	}
+	if req.NoOverride && !req.Override.Empty() {
+		return item.Item{}, refuseAs(ReasonOverrideConflict, "give a vendor, model or effort, or remove the override, not both")
 	}
 	for _, l := range req.Labels {
 		if !policy.SafeLabel.MatchString(l) {
@@ -114,6 +125,11 @@ func (e *Engine) Start(ctx context.Context, req StartRequest) (item.Item, error)
 		}
 		return item.Item{}, refuse("lane %s cannot run %s: %v%s", lane.Name, ref, err, hint)
 	}
+	if !req.Override.Empty() {
+		if err := e.checkOverride(ctx, lane, req.Override); err != nil {
+			return item.Item{}, err
+		}
+	}
 	if req.Prompt != "" {
 		doc, _ := json.Marshal(adhocDoc{Prompt: req.Prompt, Labels: req.Labels})
 		if _, err := e.Store.Put(ctx, adhocKey(ref.Key), doc, ""); err != nil {
@@ -136,6 +152,22 @@ func (e *Engine) Start(ctx context.Context, req StartRequest) (item.Item, error)
 	}
 	if _, n, err := forge.ParseIssueKey(ref.Key); err == nil {
 		it.Number = n
+	}
+	// The override is written before the item, so no sweep can run a new item without it.
+	switch existing, _, err := lease.Load(ctx, e.Store, it.Key); {
+	case errors.Is(err, store.ErrNotFound):
+		err = e.setOverride(ctx, it.Key, req.Override) // also drops one left by an item since removed
+		if err != nil {
+			return item.Item{}, err
+		}
+	case err != nil:
+		return item.Item{}, err
+	case existing.Lane != lane.Name:
+		return item.Item{}, refuse("%s is already in lane %s", ref, existing.Lane)
+	case req.NoOverride || !req.Override.Empty():
+		if err := e.setOverride(ctx, it.Key, req.Override); err != nil {
+			return item.Item{}, err
+		}
 	}
 	typ := event.TicketMatched
 	switch err := lease.Create(ctx, e.Store, it); {

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -496,6 +497,8 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 	}
 	_, endRun := s.phase(telemetry.SpanRun, runAttrs...)
 	e.Telemetry.Event(s.ctx, telemetry.EventRunStarted, runAttrs...)
+	// over is the item's override; asked is what the agent was started with, set once it starts.
+	var over, asked item.Override
 	// usedHarness and usedFocus are what the run actually used, known once the harness is read.
 	var usedHarness, usedFocus string
 	var installed *runner.Installed // the harness installed into this run's own ynh home, if one was
@@ -516,6 +519,7 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 				rec.HarnessPinURL = installed.PinURL
 			}
 		}
+		used := usedBy(rec, asked)
 		s.run = &rec
 		s.recordRun(it.Key, rec)
 		done := []attribute.KeyValue{attribute.String(telemetry.AttrGenAiResponseModel, telemetry.Scrub(rec.Model))}
@@ -525,6 +529,14 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 		if usedFocus != "" {
 			done = append(done, attribute.String(telemetry.AttrLaneFocus, usedFocus))
 		}
+		for attr, v := range map[string]string{
+			telemetry.AttrRunVendor: used.Vendor, telemetry.AttrRunEffort: used.Effort,
+			telemetry.AttrOverrideVendor: over.Vendor, telemetry.AttrOverrideModel: over.Model, telemetry.AttrOverrideEffort: over.Effort,
+		} {
+			if v != "" {
+				done = append(done, attribute.String(attr, telemetry.Scrub(v)))
+			}
+		}
 		e.Telemetry.RunFinished(s.ctx, rec.Outcome, laneID, rec.Model, telemetry.Usage{
 			InputTokens: rec.InputTokens, OutputTokens: rec.OutputTokens, CacheReadTokens: rec.CacheReadTokens, CostUSD: rec.CostUSD})
 		endRun(rec.Outcome, done...)
@@ -533,6 +545,7 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 			// What the runner reported, for the decider's failure signatures. Empty means the
 			// runner reported nothing, which the decider reads as not known.
 			"bound_by": rec.BoundBy, "harness": rec.Harness, "failed_sensors": anyList(rec.FailedSensors),
+			"vendor": used.Vendor, "model": used.Model, "effort": used.Effort,
 		})
 	}
 	// A run refused or broken before it starts still says what it would have used: the lane's
@@ -542,6 +555,21 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 		return finished(RunRecord{Runner: runnerName, RunnerDetected: detected, Executor: executorName, Outcome: outcome, Detail: err.Error()})
 	}
 
+	var err error
+	if over, err = e.Override(s.ctx, it.Key); err != nil {
+		return fail(runner.Error, err)
+	}
+	// The override goes over the lane as it is now. What the lane no longer allows is refused,
+	// and the keys are checked again here, where this process may not be the one start ran in.
+	if lane, err = withOverride(lane, over); err != nil {
+		return fail(runner.OperatorError, err)
+	}
+	if over.Vendor != "" {
+		if err := e.checkKeys(lane, over.Vendor); err != nil {
+			return fail(runner.OperatorError, err)
+		}
+	}
+
 	ynhHost := e.HostYnh(s.ctx)
 	res, err := runner.Resolve(lane, ynhHost)
 	if err != nil {
@@ -549,6 +577,9 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 	}
 	r, detected := res.Runner, res.Detected
 	runnerName = r.Name()
+	if !over.Empty() && runnerName != "ynh" {
+		return fail(runner.OperatorError, fmt.Errorf("lane %s runs its command here, not ynh, so it cannot use the ticket's vendor, model or effort", lane.Name))
+	}
 	ex, err := e.Executor(lane.Run.Executor)
 	if err != nil {
 		return fail(runner.OperatorError, err)
@@ -734,6 +765,9 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 	}
 	spoolRun := s.beginSpool(&job, ex, spool.Manifest{Run: runID, Lane: laneID, Harness: usedHarness, Focus: usedFocus, Item: it.Key, Step: s.id})
 
+	if y, ok := r.(runner.YnhRunner); ok {
+		asked = item.Override{Vendor: y.Vendor(), Model: y.Cfg.Model, Effort: y.Cfg.Effort}
+	}
 	log := e.log().With("item", it.Key, "run", runID)
 	log.Info("run started", "lane", lane.Name, "runner", r.Name(), "executor", ex.Name(), "image", job.Image, "base", base, "attempt", it.Attempts)
 	start := e.Now()
@@ -782,6 +816,24 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 		"changed", len(rec.Changed), "denied", strings.Join(rec.Denied, ","), "model", rec.Model, "turns", rec.Turns, "tokens", rec.Tokens,
 		"detail", oneLine(rec.Detail, 200))
 	return finished(rec)
+}
+
+// usedBy is the vendor, model and effort of a run: what the agent reported, else what it was
+// started with. A run that started no agent used none.
+func usedBy(rec RunRecord, asked item.Override) item.Override {
+	if asked.Empty() {
+		return asked
+	}
+	if rec.Backend != "" {
+		asked.Vendor = rec.Backend
+	}
+	if _, model, ok := strings.Cut(rec.Model, "/"); ok {
+		asked.Model = model
+	}
+	if e := cmp.Or(rec.Effort, rec.EffortRequested); e != "" {
+		asked.Effort = e
+	}
+	return asked
 }
 
 // job describes the run for the executor. A ynh lane on a contained executor runs in an agent

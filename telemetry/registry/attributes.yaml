@@ -41,6 +41,31 @@ groups:
         brief: >
           The focus the run actually used. ynr stamps it from ynf's run manifest, on ynf's behalf.
         examples: ["paydown"]
+      - id: ynf.run.vendor
+        type: string
+        stability: development
+        brief: The vendor the run's agent used. Absent for a command, and a run that started no agent.
+        examples: ["claude", "codex"]
+      - id: ynf.run.effort
+        type: string
+        stability: development
+        brief: The effort the run's agent reported, else the one it was asked for.
+        examples: ["low", "high"]
+      - id: ynf.override.vendor
+        type: string
+        stability: development
+        brief: The vendor the item's start asked for over its lane, when it asked for one.
+        examples: ["codex"]
+      - id: ynf.override.model
+        type: string
+        stability: development
+        brief: The model the item's start asked for over its lane, when it asked for one.
+        examples: ["balanced"]
+      - id: ynf.override.effort
+        type: string
+        stability: development
+        brief: The effort the item's start asked for over its lane, when it asked for one.
+        examples: ["high"]
       - id: ynf.policy.hash
         type: string
         stability: development

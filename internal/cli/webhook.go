@@ -153,6 +153,12 @@ func (w *webhooks) start(rw http.ResponseWriter, r *http.Request) {
 	it, err := w.e.Start(telemetry.FromHeaders(w.e.Telemetry.Context(r.Context()), r.Header), req)
 	var refused *engine.RefusedError
 	switch {
+	case errors.As(err, &refused) && refused.Code != "":
+		// A refusal with a stable reason is given as the command gives it with --format json.
+		rw.Header().Set("Content-Type", "application/json")
+		rw.WriteHeader(http.StatusUnprocessableEntity)
+		_ = json.NewEncoder(rw).Encode(map[string]any{"error": map[string]string{"reason": refused.Code, "message": refused.Reason}})
+		return
 	case errors.As(err, &refused):
 		http.Error(rw, err.Error(), http.StatusUnprocessableEntity)
 		return
