@@ -6,10 +6,10 @@ toolchain go1.26.12
 
 require (
 	cel.dev/cel-go v0.33.4
-	github.com/aws/aws-sdk-go-v2 v1.49.1
+	github.com/aws/aws-sdk-go-v2 v1.51.1
 	github.com/aws/aws-sdk-go-v2/config v1.33.21
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.118.1
-	github.com/aws/smithy-go v1.29.0
+	github.com/aws/smithy-go v1.31.2
 	github.com/bmatcuk/doublestar/v4 v4.10.7
 	github.com/eyelock/ynr/spoolexporter v0.5.0
 	github.com/google/go-github/v84 v84.0.0
