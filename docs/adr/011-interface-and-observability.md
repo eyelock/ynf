@@ -158,6 +158,11 @@ without a chance to stop `ynr serve` leaves it running until its container ends.
 manifest are written, and the folder given, with the collector off too, whenever a root is
 configured, for an operator's own `ynr serve`; the run's files are then copied into its capture
 when it ends.
+With the collector off, `runs/` is then held to 256 MiB and 50,000 files: at a run's end, while
+it is over either and no `ynr serve` ynf started is running, the oldest ended runs are removed, each
+with its manifest. A run is marked ended, `manifests/<run id>.ended`, once its files are in the
+capture, and removals are counted in `manifests/.ynf.trim`. The configuration reference, "Run
+folders under the spool root", says which runs are skipped.
 
 *Metrics.* Runs by outcome, lane and model; tokens and cost by model, as the runner reports them;
 lease expiries by lane. Attributes are low-cardinality, with each limit declared in the registry,

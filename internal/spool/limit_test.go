@@ -1,7 +1,9 @@
 package spool
 
 import (
+	"context"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -184,6 +186,120 @@ func TestAPartRemovalIsCountedAsItWas(t *testing.T) {
 	lines := trimLines(t, s)
 	if len(lines) != 2 || lines[0].Pass != lines[1].Pass || lines[0].Files != 2 || lines[1].Files != 1 || lines[1].Bytes != 100 {
 		t.Errorf("counted: %+v", lines)
+	}
+}
+
+// records is a log handler that hands each message to a func.
+type records func(msg string)
+
+func (records) Enabled(context.Context, slog.Level) bool        { return true }
+func (h records) Handle(_ context.Context, r slog.Record) error { h(r.Message); return nil }
+func (h records) WithAttrs([]slog.Attr) slog.Handler            { return h }
+func (h records) WithGroup(string) slog.Handler                 { return h }
+
+// TestARunIsMarkedEndedOnlyOnceItIsCaptured: the mark lets another ynf remove the folder, so it
+// comes after the copy; with ynr serve running there is no copy, and the run is still marked.
+func TestARunIsMarkedEndedOnlyOnceItIsCaptured(t *testing.T) {
+	s, _ := newSpool(t)
+	copied := false
+	s.Log = slog.New(records(func(msg string) {
+		if msg != "spool files kept in the run capture" {
+			return
+		}
+		copied = true
+		if there(s.endedPath("r")) {
+			t.Error("marked ended before its files were in the capture")
+		}
+	}))
+	endedRun(t, s, "r", 10, time.Now())
+	if !copied || !there(s.endedPath("r")) {
+		t.Errorf("copied %v, marked %v", copied, there(s.endedPath("r")))
+	}
+	s.Shipping = func() bool { return true }
+	endedRun(t, s, "shipped", 10, time.Now())
+	if !there(s.endedPath("shipped")) {
+		t.Error("not marked with ynr serve running")
+	}
+}
+
+// TestARunThatWillNotGoHoldsNoOtherInItsPlace: newer ended runs go until runs/ is within its
+// limit, a pass that can remove nothing counts and says nothing, and the run is tried again
+// after killedAfter.
+func TestARunThatWillNotGoHoldsNoOtherInItsPlace(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root removes anything")
+	}
+	s, _ := newSpool(t)
+	var said []string
+	s.Log = slog.New(records(func(msg string) {
+		if strings.Contains(msg, "removed from the spool to keep") {
+			said = append(said, msg)
+		}
+	}))
+	now := time.Now()
+	old := now.Add(-10 * time.Hour)
+	r, err := s.Begin(manifest("stuck"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(r.Dir, "sub")
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeAged(t, sub, "a.jsonl", 100, old)
+	if err := os.Chmod(sub, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(sub, 0o700) })
+	r.End(t.TempDir())
+	if err := os.Chtimes(s.endedPath("stuck"), old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	s.RunsBytes = 250
+	for i, id := range []string{"a", "b", "c", "d"} {
+		endedRun(t, s, id, 60, now.Add(time.Duration(i-5)*time.Hour))
+	}
+	kept(t, s, "stuck", true)
+	kept(t, s, "a", false)
+	kept(t, s, "b", false)
+	kept(t, s, "c", true)
+	kept(t, s, "d", true)
+	last := map[string]trimLine{}
+	for _, l := range trimLines(t, s) {
+		last[l.Pass] = l
+	}
+	var files int
+	var bytes int64
+	for _, l := range last {
+		files, bytes = files+l.Files, bytes+l.Bytes
+	}
+	if files != 2 || bytes != 120 {
+		t.Errorf("counted %d files, %d bytes, want 2 and 120", files, bytes)
+	}
+
+	s.RunsBytes = 1
+	s.limitRuns() // takes c and d
+	lines, logged := len(trimLines(t, s)), len(said)
+	s.limitRuns()
+	s.limitRuns()
+	if got := len(trimLines(t, s)); got != lines || len(said) != logged {
+		t.Errorf("with nothing to remove: %d lines, %d messages more", got-lines, len(said)-logged)
+	}
+
+	if err := os.Chmod(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s.limitRuns()
+	kept(t, s, "stuck", true) // not yet
+	then := now.Add(-killedAfter)
+	if err := os.Chtimes(s.stuckPath("stuck"), then, then); err != nil {
+		t.Fatal(err)
+	}
+	s.limitRuns()
+	kept(t, s, "stuck", false)
+	if there(s.stuckPath("stuck")) {
+		t.Error("the stuck mark stayed")
 	}
 }
 

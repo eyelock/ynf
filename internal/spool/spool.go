@@ -260,6 +260,7 @@ func (s *Spool) BeginWith(m Manifest, imageUser, volume bool) (*Run, error) {
 		return nil, fmt.Errorf("spool: %w", err)
 	}
 	_ = os.Remove(s.endedPath(m.Run)) // this run has not ended, whatever an earlier one of its name did
+	_ = os.Remove(s.stuckPath(m.Run))
 	r := &Run{ID: m.Run, Dir: dir, s: s, stop: make(chan struct{}), done: make(chan struct{})}
 	if volume {
 		r.vol = s.mount(dir)
@@ -318,22 +319,28 @@ func (r *Run) End(dir string) {
 	}
 	<-r.done
 	r.s.Capture(r.ID, dir)
-	r.s.mu.Lock()
-	delete(r.s.running, r.ID)
-	r.s.mu.Unlock()
 	defer r.s.limitRuns() // after what this run leaves is kept
 	if r.vol != nil {
+		r.s.stopped(r.ID) // its lease keeps it from the limit until it is taken away
 		r.finishVolume(dir)
 		return
 	}
+	// With ynr serve running, it ships them, and the sweep at the job's end takes what it did not.
+	if !r.s.isShipping() {
+		if n := copyFiles(r.s, filepath.Join(RunsDir, r.ID), dir, &budget{left: RunCaptureLimit}); n > 0 {
+			r.s.Log.Info("spool files kept in the run capture", "run", r.ID, "files", n, "dir", dir)
+		}
+	}
+	// Only now: once marked, another ynf sharing the spool root may remove the folder.
 	r.s.markEnded(r.ID)
-	if r.s.isShipping() {
-		return // ynr serve ships them, and the sweep at the job's end takes what it did not
-	}
-	n := copyFiles(r.s, filepath.Join(RunsDir, r.ID), dir, &budget{left: RunCaptureLimit})
-	if n > 0 {
-		r.s.Log.Info("spool files kept in the run capture", "run", r.ID, "files", n, "dir", dir)
-	}
+	r.s.stopped(r.ID)
+}
+
+// stopped takes a run off the ones this process has not ended.
+func (s *Spool) stopped(id string) {
+	s.mu.Lock()
+	delete(s.running, id)
+	s.mu.Unlock()
 }
 
 // Trimmed is how many files the quota removed from the run's folder.

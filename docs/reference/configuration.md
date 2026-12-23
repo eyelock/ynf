@@ -85,11 +85,16 @@ each with its manifest. It does this for `runs/` alone; the limit does not count
 - A run has ended when ynf marked it so, with `manifests/<run id>.ended`. A run with no mark, such
   as one whose ynf was killed, counts as ended once nothing in its folder has been written to for 7
   days. A run that is still going is never removed.
+- A run whose folder holds no files is skipped: its folder, manifest and mark stay, whatever the
+  limit. That includes a run a `ynr serve` of your own has shipped and deleted the files of.
+- A run ynf cannot remove in full, such as one with a file in a folder ynf may not write to, is
+  marked with `manifests/<run id>.stuck`. The next oldest run goes in its place, and ynf tries the
+  marked one again after 7 days.
 - Each removal is counted in `manifests/.ynf.trim`, one JSON line for each pass:
   `{"pass","at","files","bytes","through"}`, where `through` is the modification time of the newest
-  file removed. A pass that removes less than it first counted adds a second line with the same
-  `pass`, and the last line of a pass is the true one. Where the line cannot be written, nothing is
-  removed.
+  file removed. A pass counts runs before it removes them, so one that meets a run it cannot
+  remove adds further lines with the same `pass`; the last line of a pass is the true one. Where a
+  line cannot be written, nothing more is removed.
 - Removing a run loses what nothing has shipped, apart from what is in the run capture.
 - With the collector on, ynf removes nothing: `ynr serve` ships the files. ynf also removes nothing
   while a `ynr serve` it started is running.

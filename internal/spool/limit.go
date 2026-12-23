@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"path"
@@ -42,21 +43,43 @@ func (s *Spool) endedPath(id string) string {
 	return filepath.Join(s.Root, ManifestsDir, id+".ended")
 }
 
+// stuckPath is the mark of a run the limit on runs/ could not remove: it is not tried again for
+// killedAfter, so it does not hold the place of a run that can go.
+func (s *Spool) stuckPath(id string) string {
+	return filepath.Join(s.Root, ManifestsDir, id+".stuck")
+}
+
+// mark makes an empty file at p, never through a link.
+func mark(p string) error {
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
+// markStuck records that a run could not be removed, as of now.
+func (s *Spool) markStuck(id string) {
+	_ = os.Remove(s.stuckPath(id)) // a new file, so its time is now
+	if err := mark(s.stuckPath(id)); err != nil {
+		s.Log.Warn("a run that could not be removed could not be marked: it is tried again at the next run's end", "run", id, "err", err)
+		return
+	}
+	s.Log.Warn("an ended run could not be removed from the spool: newer runs go in its place, and it is tried again after 7 days", "run", id, "dir", s.RunDir(id))
+}
+
 // markEnded records that a run has ended, so the limit on runs/ may remove its folder.
 func (s *Spool) markEnded(id string) {
-	f, err := os.OpenFile(s.endedPath(id), os.O_CREATE|os.O_WRONLY|syscall.O_NOFOLLOW, 0o600)
-	if err == nil {
-		err = f.Close()
-	}
-	if err != nil {
+	if err := mark(s.endedPath(id)); err != nil {
 		s.Log.Warn("a run's end could not be marked: its spool folder is kept until it has not been written to for 7 days", "run", id, "err", err)
 	}
 }
 
-// forget removes a run's manifest and end mark, once its folder is gone.
+// forget removes a run's manifest and marks, once its folder is gone.
 func (s *Spool) forget(id string) {
 	_ = os.Remove(filepath.Join(s.Root, ManifestsDir, id+".json"))
 	_ = os.Remove(s.endedPath(id))
+	_ = os.Remove(s.stuckPath(id))
 }
 
 // removeVolumeDir removes the folder of a run whose volume has been taken away, and its manifest
@@ -121,7 +144,8 @@ func measure(runs *os.Root, id string) runUsage {
 // and counts what it removes in manifests/.ynf.trim. It does nothing when the files are shipped:
 // with the collector on, or ynr serve running. A run that is still going is never removed: an
 // ended run has a mark, one whose ynf was killed has not been written to for killedAfter, and a
-// run with a volume's lease is CleanStale's. It never fails the run.
+// run with a volume's lease is CleanStale's. A run that will not go is marked, and the next
+// oldest goes in its place. It never fails the run.
 func (s *Spool) limitRuns() {
 	if s.Collector || s.isShipping() {
 		return
@@ -160,6 +184,9 @@ func (s *Spool) limitRuns() {
 		} else {
 			continue
 		}
+		if fi, err := os.Lstat(s.stuckPath(id)); err == nil && now.Sub(fi.ModTime()) < killedAfter {
+			continue
+		}
 		old = append(old, u)
 	}
 	maxBytes, maxFiles := s.limits()
@@ -168,56 +195,75 @@ func (s *Spool) limitRuns() {
 	}
 	slices.SortFunc(old, func(a, b runUsage) int { return a.ended.Compare(b.ended) })
 
-	line := trimLine{Pass: passID(), At: now.UTC()}
-	n := 0
-	for ; n < len(old) && (total > maxBytes || count > maxFiles); n++ {
-		total -= old[n].size
-		count -= len(old[n].files)
-		line.Bytes += old[n].size
-		line.Files += len(old[n].files)
-		for _, f := range old[n].files {
-			if f.mod.After(line.Through) {
-				line.Through = f.mod.UTC()
-			}
-		}
-	}
-	if n == 0 {
-		return
-	}
-	// Nothing goes uncounted: where the count cannot be written, nothing is removed.
-	if err := s.appendTrim(line); err != nil {
-		s.Log.Warn("the spool's runs/ is over its limit, and nothing was removed: the removal could not be counted", "err", err)
-		return
-	}
-
-	got := trimLine{Pass: line.Pass, At: line.At}
+	// got is what this pass has removed so far, and counted the last line written for it.
+	got := trimLine{Pass: passID(), At: now.UTC()}
+	counted := got
 	gone := 0
-	for _, u := range old[:n] {
-		for _, f := range u.files {
-			if runs.Remove(f.path) != nil {
-				continue // already gone, or not ynf's to remove
-			}
-			got.Files++
-			got.Bytes += f.size
-			if f.mod.After(got.Through) {
-				got.Through = f.mod.UTC()
-			}
+	for n := 0; n < len(old) && (total > maxBytes || count > maxFiles); {
+		// The runs that would bring runs/ within its limit, counted before any of them goes.
+		line := got
+		start := n
+		for b, c := total, count; n < len(old) && (b > maxBytes || c > maxFiles); n++ {
+			b -= old[n].size
+			c -= len(old[n].files)
+			line.add(old[n].files...)
 		}
-		for i := len(u.dirs) - 1; i >= 0; i-- {
-			_ = runs.Remove(u.dirs[i])
+		// Nothing goes uncounted: where the count cannot be written, nothing is removed.
+		if err := s.appendTrim(line); err != nil {
+			s.Log.Warn("the spool's runs/ is over its limit, and no more is removed: the removal could not be counted", "err", err)
+			break
 		}
-		if _, err := runs.Lstat(u.id); os.IsNotExist(err) {
-			s.forget(u.id)
-			gone++
+		counted = line
+		// What will not go stays in the total, so the next round makes up for it.
+		for _, u := range old[start:n] {
+			stuck := false
+			for _, f := range u.files {
+				err := runs.Remove(f.path)
+				if err != nil && !errors.Is(err, fs.ErrNotExist) {
+					stuck = true // not ynf's to remove
+					continue
+				}
+				total -= f.size
+				count--
+				if err == nil {
+					got.add(f)
+				}
+			}
+			for i := len(u.dirs) - 1; i >= 0; i-- {
+				_ = runs.Remove(u.dirs[i])
+			}
+			if _, err := runs.Lstat(u.id); errors.Is(err, fs.ErrNotExist) {
+				s.forget(u.id)
+				gone++
+			} else if stuck {
+				s.markStuck(u.id)
+			}
 		}
 	}
-	if got.Files != line.Files || got.Bytes != line.Bytes {
+	if got.Files != counted.Files || got.Bytes != counted.Bytes {
 		if err := s.appendTrim(got); err != nil {
 			s.Log.Warn("the count of what was removed from the spool could not be corrected", "err", err)
 		}
 	}
-	s.Log.Info("the oldest ended runs were removed from the spool to keep runs/ within its limit",
-		"runs", gone, "files", got.Files, "bytes", got.Bytes)
+	switch {
+	case gone > 0:
+		s.Log.Info("the oldest ended runs were removed from the spool to keep runs/ within its limit",
+			"runs", gone, "files", got.Files, "bytes", got.Bytes)
+	case got.Files > 0:
+		s.Log.Info("files of ended runs were removed from the spool to keep runs/ within its limit",
+			"files", got.Files, "bytes", got.Bytes)
+	}
+}
+
+// add counts files into a trim line.
+func (l *trimLine) add(files ...runFile) {
+	for _, f := range files {
+		l.Files++
+		l.Bytes += f.size
+		if f.mod.After(l.Through) {
+			l.Through = f.mod.UTC()
+		}
+	}
 }
 
 func (s *Spool) limits() (int64, int) {
