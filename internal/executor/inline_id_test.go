@@ -2,18 +2,22 @@ package executor
 
 import "testing"
 
+// TestParseID: an id that would not survive as an int, or as the uint32 of a credential, is
+// refused rather than wrapped into another user (or into -1, which chown leaves unchanged).
 func TestParseID(t *testing.T) {
 	tests := []struct {
 		in      string
-		want    uint32
+		want    int
 		wantErr bool
 	}{
-		{in: "1000", want: 1000},
 		{in: "0", want: 0},
-		{in: "4294967295", want: 4294967295},
-		{in: "-1", wantErr: true},         // would wrap to 4294967295 through uint32(int)
-		{in: "4294967296", wantErr: true}, // would wrap to 0, root
-		{in: "abc", wantErr: true},        // Atoi's ignored error used to make this 0, root
+		{in: "1000", want: 1000},
+		{in: "2147483647", want: 2147483647},
+		{in: "2147483648", wantErr: true},
+		{in: "4294967295", wantErr: true},
+		{in: "4294967296", wantErr: true},
+		{in: "-1", wantErr: true},
+		{in: "abc", wantErr: true},
 		{in: "", wantErr: true},
 	}
 	for _, tt := range tests {

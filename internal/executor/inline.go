@@ -60,14 +60,14 @@ func (in Inline) Run(ctx context.Context, j Job) (Output, error) {
 	if err != nil {
 		return Output{}, fmt.Errorf("inline: the run user %q has an unusable gid: %w", name, err)
 	}
-	if int64(uid) == int64(os.Getuid()) {
+	if uid == os.Getuid() {
 		return Output{}, fmt.Errorf("inline: ynf runs as %s, the run user: run ynf as another user, or the run could read its credentials", name)
 	}
 	owned := append([]string{j.Worktree, j.RunDir}, j.Share...)
 	if j.Spool != "" {
 		owned = append(owned, j.Spool) // the run's own folder, and only that one
 	}
-	if err := in.chownAll(owned, int(uid), int(gid)); err != nil {
+	if err := in.chownAll(owned, uid, gid); err != nil {
 		return Output{}, fmt.Errorf("inline: hand the run's folders to %s: %w", name, err)
 	}
 	// Whatever happens, take them back: ynf commits, pushes and cleans up as itself.
@@ -94,17 +94,19 @@ func (in Inline) Run(ctx context.Context, j Job) (Output, error) {
 			c.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uid, Gid: gid}}
 		}
 	}
-	return runAs(ctx, j.Timeout, j.Worktree, j.Argv[0], j.Argv[1:], env, func(c *exec.Cmd) { set(c, uid, gid) })
+	return runAs(ctx, j.Timeout, j.Worktree, j.Argv[0], j.Argv[1:], env, func(c *exec.Cmd) { set(c, uint32(uid), uint32(gid)) })
 }
 
-// parseID reads a numeric user or group id, refusing anything that does not fit in 32 bits
-// unsigned: a negative or oversized id must never wrap into some other user, root included.
-func parseID(s string) (uint32, error) {
-	n, err := strconv.ParseUint(s, 10, 32)
+// parseID reads a numeric user or group id, refusing anything above 2147483647: it must fit in
+// an int on every platform and in the uint32 of a process credential, so a negative or oversized
+// id can never wrap into some other user, root included (or into -1, which chown reads as
+// "leave the owner alone").
+func parseID(s string) (int, error) {
+	n, err := strconv.ParseUint(s, 10, 31)
 	if err != nil {
-		return 0, fmt.Errorf("id %q is not a number from 0 to 4294967295: %w", s, err)
+		return 0, fmt.Errorf("id %q is not a number from 0 to 2147483647: %w", s, err)
 	}
-	return uint32(n), nil
+	return int(n), nil
 }
 
 func (in Inline) chownAll(paths []string, uid, gid int) error {
