@@ -129,6 +129,11 @@ lanes:
   # model: one span, in the trace ynf gave it (TRACEPARENT), claiming a factory it is not in. `make
   # e2e` checks ynr stamped the run's provenance and the lane the manifest names over that claim,
   # and that the record reached the receiver (ynr ADR-003, ynf ADR-011). Then gofmt, so it proposes.
+  # The record is written as ynr's writers write (ynr ADR-004): under a .open.jsonl name, renamed to
+  # .jsonl once it is complete. ynr takes a .jsonl file as closed, so one written under that name
+  # directly can be read while still empty, and deleted with nothing shipped. A run says on stdout
+  # that it wrote its record, or on stderr that it wrote none, so `make e2e` can tell a record that
+  # was never written from one that was lost.
   spool:
     kind: originate
     intake:
@@ -143,7 +148,13 @@ lanes:
           - -c
           - |
             tp=${TRACEPARENT#00-}; tid=${tp%%-*}; rest=${tp#*-}; parent=${rest%%-*}
-            [ -d "$YNR_SPOOL" ] && printf '{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"sandbox-probe"}},{"key":"ynf.lane","value":{"stringValue":"forged/lane#claimed"}},{"key":"ynr.provenance","value":{"stringValue":"factory"}}]},"scopeSpans":[{"scope":{"name":"probe"},"spans":[{"traceId":"%s","spanId":"00000000000000aa","parentSpanId":"%s","name":"probe.work","kind":1,"startTimeUnixNano":"1000000000","endTimeUnixNano":"2000000000"}]}]}]}\n' "$tid" "$parent" > "$YNR_SPOOL/probe-$$.jsonl"
+            if [ -d "$YNR_SPOOL" ]; then
+              f=$YNR_SPOOL/probe-$$
+              printf '{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"sandbox-probe"}},{"key":"ynf.lane","value":{"stringValue":"forged/lane#claimed"}},{"key":"ynr.provenance","value":{"stringValue":"factory"}}]},"scopeSpans":[{"scope":{"name":"probe"},"spans":[{"traceId":"%s","spanId":"00000000000000aa","parentSpanId":"%s","name":"probe.work","kind":1,"startTimeUnixNano":"1000000000","endTimeUnixNano":"2000000000"}]}]}]}\n' "$tid" "$parent" > "$f.open.jsonl" && mv "$f.open.jsonl" "$f.jsonl" || exit 1
+              echo "probe: record written"
+            else
+              echo "probe: no record written: YNR_SPOOL is not a folder: '$YNR_SPOOL'" >&2
+            fi
             gofmt -w ./{label.pkg}
       egress:
         allow: []
@@ -178,7 +189,13 @@ lanes:
           - |
             tp=${TRACEPARENT#00-}; tid=${tp%%-*}; rest=${tp#*-}; parent=${rest%%-*}
             echo "image-user-uid=$(id -u)"
-            [ -d "$YNR_SPOOL" ] && printf '{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"sandbox-probe"}},{"key":"ynf.lane","value":{"stringValue":"forged/lane#claimed"}},{"key":"ynr.provenance","value":{"stringValue":"factory"}}]},"scopeSpans":[{"scope":{"name":"probe"},"spans":[{"traceId":"%s","spanId":"00000000000000bb","parentSpanId":"%s","name":"probe.image","kind":1,"startTimeUnixNano":"1000000000","endTimeUnixNano":"2000000000"}]}]}]}\n' "$tid" "$parent" > "$YNR_SPOOL/probe-$$.jsonl"
+            if [ -d "$YNR_SPOOL" ]; then
+              f=$YNR_SPOOL/probe-$$
+              printf '{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"sandbox-probe"}},{"key":"ynf.lane","value":{"stringValue":"forged/lane#claimed"}},{"key":"ynr.provenance","value":{"stringValue":"factory"}}]},"scopeSpans":[{"scope":{"name":"probe"},"spans":[{"traceId":"%s","spanId":"00000000000000bb","parentSpanId":"%s","name":"probe.image","kind":1,"startTimeUnixNano":"1000000000","endTimeUnixNano":"2000000000"}]}]}]}\n' "$tid" "$parent" > "$f.open.jsonl" && mv "$f.open.jsonl" "$f.jsonl" || exit 1
+              echo "probe: record written"
+            else
+              echo "probe: no record written: YNR_SPOOL is not a folder: '$YNR_SPOOL'" >&2
+            fi
             gofmt -w ./{label.pkg}
       egress:
         allow: []
@@ -210,6 +227,7 @@ lanes:
           - sh
           - -c
           - |
+            [ -d "$YNR_SPOOL" ] || echo "probe: no record written: YNR_SPOOL is not a folder: '$YNR_SPOOL'" >&2
             [ -d "$YNR_SPOOL" ] && dd if=/dev/zero of="$YNR_SPOOL/flood.bin" bs=1048576 count=20 2>/dev/null
             echo "flood-dd-exit=$?"
             sleep 2

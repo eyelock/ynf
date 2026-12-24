@@ -298,6 +298,14 @@ func checkCollector(c collectorSetup, work, logPath string, items []item, lanes 
 		return errors.New("collector: no gofmt run was found to check")
 	}
 
+	// A run that found no spool folder wrote nothing, which is not a record lost on the way: say
+	// which it was before looking at what arrived.
+	for id, s := range runs {
+		if _, stderr := runOutput(work, id); strings.Contains(stderr, probeSkipped) {
+			return fmt.Errorf("collector: run %s (%s) wrote no record: %s", id, s.attr("ynf.lane"), strings.TrimSpace(stderr))
+		}
+	}
+
 	// The spool lane's own record, in ynr's hands.
 	probes := 0
 	images := 0
@@ -327,10 +335,10 @@ func checkCollector(c collectorSetup, work, logPath string, items []item, lanes 
 		}
 	}
 	if slices.Contains(lanes, "spool") && probes-images == 0 {
-		return errors.New("collector: the spool lane's own record never reached the receiver")
+		return fmt.Errorf("collector: the spool lane's own record never reached the receiver (%s)", probeReport(work, runs, "#spool"))
 	}
 	if slices.Contains(lanes, "spool-image") && images == 0 {
-		return errors.New("collector: the image user's record never reached the receiver")
+		return fmt.Errorf("collector: the image user's record never reached the receiver (%s)", probeReport(work, runs, "#spool-image"))
 	}
 
 	// The flood: the folder was held to the quota and the step went on (the fixture's own expect
@@ -398,6 +406,47 @@ func checkCollector(c collectorSetup, work, logPath string, items []item, lanes 
 	fmt.Printf("collector: %d ynf.step span(s) from factory/; %d gofmt, %d spool, %d spool-image and %d spool-flood run(s) had a manifest and a folder; %d run record(s) arrived with run provenance and the manifest's lane; %d spool file(s) left, all in the run capture\n",
 		steps, checked["gofmt"], checked["spool"], checked["spool-image"], checked["spool-flood"], probes, len(left))
 	return nil
+}
+
+// What a spool lane's run prints about its own record (seed/.agents/factory/lanes.yaml): on
+// stdout that it wrote it, or on stderr that it wrote none.
+const (
+	probeWritten = "probe: record written"
+	probeSkipped = "probe: no record written"
+)
+
+// runOutput is what a run printed, as ynf kept it in the step's folder.
+func runOutput(work, run string) (stdout, stderr string) {
+	read := func(name string) string {
+		files, _ := filepath.Glob(filepath.Join(work, "steps", "*", run, "run", name))
+		var out []byte
+		for _, f := range files {
+			b, _ := os.ReadFile(f)
+			out = append(out, b...)
+		}
+		return string(out)
+	}
+	return read("stdout"), read("stderr")
+}
+
+// probeReport says, for each run of a lane, whether the run said it wrote its record.
+func probeReport(work string, runs map[string]spoolSpan, lane string) string {
+	var out []string
+	for id, s := range runs {
+		if !strings.HasSuffix(s.attr("ynf.lane"), lane) {
+			continue
+		}
+		said := "did not say it wrote one"
+		if stdout, _ := runOutput(work, id); strings.Contains(stdout, probeWritten) {
+			said = "said it wrote one"
+		}
+		out = append(out, "run "+id+" "+said)
+	}
+	if len(out) == 0 {
+		return "no run of the lane was traced"
+	}
+	slices.Sort(out)
+	return strings.Join(out, "; ")
 }
 
 func gofmtKeys(items []item) []string {
