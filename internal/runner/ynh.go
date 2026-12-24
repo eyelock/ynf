@@ -55,8 +55,8 @@ func CoAuthorAddress(r Result) string {
 	return CoAuthorAddresses[vendor]
 }
 
-// Vendor is the lane's vendor, claude unless it says otherwise, as ynh agent run has it with no
-// --backend.
+// Vendor is the lane's vendor, claude unless it says otherwise. It decides both what ynh is told to
+// start and which model hosts the run's network lets through, so the two always agree.
 func (y YnhRunner) Vendor() string {
 	if y.Cfg.Vendor == "" {
 		return "claude"
@@ -94,11 +94,10 @@ func (y YnhRunner) Command(s Spec) ([]string, error) {
 	if y.Cfg.Sandbox != "" {
 		argv = append(argv, "--sandbox", y.Cfg.Sandbox)
 	}
-	// ynh agent run takes the vendor CLI from --backend alone: it reads neither YNH_VENDOR nor the
-	// harness's default_vendor.
-	if y.Cfg.Vendor != "" {
-		argv = append(argv, "--backend", y.Cfg.Vendor)
-	}
+	// Always named: with no --backend a later ynh takes the vendor from YNH_VENDOR, the harness or
+	// the user's configuration (ynh #1335), and could start an agent the egress proxy does not let
+	// reach its model.
+	argv = append(argv, "--backend", y.Vendor())
 	if y.Cfg.Model != "" {
 		argv = append(argv, "--model", y.Cfg.Model)
 	}

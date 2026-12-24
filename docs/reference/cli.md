@@ -34,8 +34,8 @@ request. The host is the forge's own, so an issue on GitHub Enterprise Server is
 | `ynf trackers` | Each tracker: every forge's issues, and each declared tracker, whose MCP server is started and checked for the tools it is configured to call. |
 | `ynf ticket <ref>` | Reads a ticket exactly as `start` would, without starting anything: its title, state, labels, the repository it names, and its body. For checking a tracker's `fields`. |
 | `ynf harness [<repo>]...` | How each lane of each repository (default: every enrolled one) runs: its runner, executor and harness. A lane with no `run.runner` shows what it resolves to on this host, such as `ynh (detected 0.10.0)` or `command (ynh not found)`. A harness in a published image, or installed beside an inline ynf, is read and checked against its lane: budgets only tightened, sensors only scoped. Exits 30 if one can't be read or doesn't fit. |
-| `ynf lanes validate [--file <path>] [--repo <owner/name>]` | Validates a lanes file against the schema. Default `.agents/factory/lanes.yaml`. With `--repo` the file is a repository's own layer: it is laid over the configuration repository's lanes as ynf does and the merged result is validated, so a layer that is only overrides can be checked before it is pushed. Says which configuration commit it was merged over. With no configuration repository the file is the whole policy. Validation is offline except for a lane that pins its harness (`<repository>@<ref>`): for each, it reads the pin repository's refs with `git ls-remote` and refuses a ref that is not a full 40-character commit SHA (a tag, a short SHA or a branch), with the message `ynf harness` gives, which prints the full SHA the ref points to now. For a lane whose harness folder is in the current directory it also refuses a folder that includes another repository at anything but a full SHA. A repository it cannot reach is reported the same way, never passed; both exit 30. |
-| `ynf lanes show [--repo <owner/name>] [<lane>]` | The lanes ynf reads from a repository's default branch, with defaults applied, as YAML (`--format json` for JSON), and the source of each value when there is a configuration repository. Under `resolves`, what each lane with no `run.runner` runs as on this host. |
+| `ynf lanes validate [--file <path>] [--repo <owner/name>]` | Validates a lanes file against the schema. Default `.agents/factory/lanes.yaml`. With `--repo` the file is a repository's own layer: it is laid over the configuration repository's lanes as ynf does and the merged result is validated, so a layer that is only overrides can be checked before it is pushed. Says which configuration commit it was merged over. With no configuration repository the file is the whole policy. Validation is offline except for a lane that pins its harness (`<repository>@<ref>`): for each, it reads the pin repository's refs with `git ls-remote` and refuses a ref that is not a full 40-character commit SHA (a tag, a short SHA or a branch), with the message `ynf harness` gives, which prints the full SHA the ref points to now. For a lane whose harness folder is in the current directory it also refuses a folder that includes another repository at anything but a full SHA. A repository it cannot reach is reported the same way, never passed; both exit 30. A valid file is followed by a `vendor_not_set` [note](#findings) for each `ynh` lane that names no vendor (`notes` with `--format json`). |
+| `ynf lanes show [--repo <owner/name>] [<lane>]` | The lanes ynf reads from a repository's default branch, with defaults applied, as YAML (`--format json` for JSON), and the source of each value when there is a configuration repository. Under `resolves`, what each lane with no `run.runner` runs as on this host. Under `notes`, `vendor_not_set` for each `ynh` lane that names no vendor. |
 | `ynf lanes show --file <path> [--base <path>] [<lane>]` | Shows a lanes file on this machine: what each lane sets, what applies to it, where each value comes from, and the file's problems. No config file, no token and no network. `--base` is a configuration repository's lanes file to lay it over. See [Showing local files](#showing-local-files). |
 | `ynf lanes edit --file <path> [--base <path>] [--expect <fingerprint>] [--dry-run]` | Changes a lanes file on this machine, from a JSON list of changes on standard input. See [Editing a lanes file](#editing-a-lanes-file). |
 | `ynf lanes add <name> --starter <starter>\|--copy <lane>\|--from <file> <lane> --file <path>` | Adds a lane, switched off, to a lanes file on this machine. Takes `--base`, `--expect` and `--dry-run`. See [Adding a lane](#adding-a-lane). |
@@ -133,9 +133,9 @@ The two files are merged before `defaults` apply, so a lane in the base file bea
 `retention: 90d`, `no_ci_after: 30m`, `run.egress.allow: []`, `stop.min_sample: 20` and
 `pr.draft: true`.
 
-A lane with a `run.ynh` block and no `run.ynh.vendor` has no vendor in `effective`: ynf passes no
-`--backend`, so `ynh agent run` starts `claude`, whatever the harness's `default_vendor` says, and
-claude's API host is allowed; the lane's `notes` say so.
+A lane with a `run.ynh` block and no `run.ynh.vendor` has no vendor in `effective`: ynf passes
+`--backend claude`, whatever `YNH_VENDOR`, the harness's `default_vendor` or your ynh configuration
+says, and claude's API host is allowed; the lane's `notes` say so.
 
 `factory show --file` prints `file`, `fingerprint`, `complete`, `set`, `effective`, `sources`,
 `problems` and `not_checked`, the last two as [findings](#findings). A `factory.yaml` inherits nothing and ynf adds nothing to it, so
@@ -185,7 +185,7 @@ never on `message`, which is English for a person and may change. `path` is a
 
 | Note `code` | The lane |
 |---|---|
-| `vendor_not_set` | names no `run.ynh.vendor`: ynf passes no `--backend`, so `claude` starts. |
+| `vendor_not_set` | names no `run.ynh.vendor`: ynf passes `--backend claude`. |
 | `runner_not_set` | names no `run.runner`: ynf chooses when the lane runs. |
 | `uses_anchors` | is written with YAML anchors, aliases or merge keys, so it cannot be edited by ynf: open the file. |
 

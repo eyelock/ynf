@@ -388,7 +388,7 @@ func TestDetectionTrusts(t *testing.T) {
 }
 
 // TestYnhBackend: a lane's vendor is passed as --backend, on the host and in an agent image, and a
-// lane without one passes none.
+// lane without one passes claude, the vendor whose host its network lets through.
 func TestYnhBackend(t *testing.T) {
 	for _, inImage := range []bool{false, true} {
 		for _, vendor := range []string{"", "claude", "codex", "cursor", "opencode"} {
@@ -398,7 +398,11 @@ func TestYnhBackend(t *testing.T) {
 				t.Fatal(err)
 			}
 			i := slices.Index(argv, "--backend")
-			if vendor == "" && i >= 0 || vendor != "" && (i < 0 || argv[i+1] != vendor) {
+			want := vendor
+			if want == "" {
+				want = "claude"
+			}
+			if i < 0 || argv[i+1] != want || y.Vendor() != want {
 				t.Errorf("in image %v, vendor %q: %v", inImage, vendor, argv)
 			}
 		}

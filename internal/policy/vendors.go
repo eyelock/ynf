@@ -33,3 +33,14 @@ func (f *File) vendorProblems() (problems []Problem, errs []error) {
 	}
 	return problems, errs
 }
+
+// VendorNotes is a note for each lane on ynh that names no vendor, on the lane or in defaults.ynh.
+func (f *File) VendorNotes() []Problem {
+	out := []Problem{}
+	for _, name := range f.Names() {
+		if l := f.Lanes[name]; l.OnYnh() && l.Run.Ynh.Vendor == "" {
+			out = append(out, Problem{CodeVendorNotSet, Pointer("lanes", name, "run", "ynh", "vendor"), NoVendorNote})
+		}
+	}
+	return out
+}
