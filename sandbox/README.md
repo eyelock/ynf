@@ -172,6 +172,11 @@ checks that:
   volume's limit; elsewhere, such as Docker Desktop for Mac, ynf took the excess away and said so;
 - nothing was left unshipped in the spool, or what was is in the run capture.
 
+The `spool` lanes write their record as ynr's writers do, under a `.open.jsonl` name renamed to
+`.jsonl` once whole: ynr takes a `.jsonl` file as closed, and deletes one it finds empty. A run that
+finds no spool folder says `probe: no record written` on stderr, and e2e fails on that before it
+looks for any record. A record that never arrived is reported with whether its run said it wrote it.
+
 e2e uses the ynr on `PATH`, as ynf does. Without one, those checks are skipped and e2e says why. The ynr binary and the receiver are host-side, so
 `make e2e-factory`, where ynf runs in an image, does not run them.
 
