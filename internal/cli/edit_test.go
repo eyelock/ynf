@@ -161,6 +161,27 @@ func TestLanesSetUnsetAndRemove(t *testing.T) {
 	}
 }
 
+// An out-of-date --expect refuses every short form of an edit and leaves the file as it is.
+func TestLanesSetUnsetAndRemoveRefuseAStaleExpect(t *testing.T) {
+	file := writeFile(t, "lanes.yaml", editFile)
+	before := shownFingerprint(t, file)
+	if code, v := editJSON(t, "", "lanes", "set", "a", "attempts=2", "--file", file); code != ExitOK || !v.Saved {
+		t.Fatalf("%d %+v", code, v)
+	}
+	now := contents(t, file)
+	for _, args := range [][]string{
+		{"set", "a", "attempts=3"},
+		{"unset", "a", "attempts"},
+		{"remove", "b"},
+	} {
+		args = append(append([]string{"lanes"}, args...), "--file", file, "--expect", before)
+		code, v := editJSON(t, "", args...)
+		if code != ExitStale || v.Error.Reason != "stale_file" || v.Error.Input != "file" || contents(t, file) != now {
+			t.Errorf("%v: %d %+v", args, code, v.Error)
+		}
+	}
+}
+
 // Encoders that escape / and write characters as surrogate pairs send valid JSON that YAML
 // does not read.
 func TestEditsDecodeValuesAsJSON(t *testing.T) {
