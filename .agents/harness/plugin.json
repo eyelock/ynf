@@ -11,7 +11,8 @@
     {
       "git": "https://github.com/eyelock/assistants",
       "ref": "bd2ca098a71603cc727534dc5f2cd99039011747",
-      "path": "skills/tech/skills/go-lang"
+      "path": "skills/tech",
+      "pick": ["skills/go-lang"]
     }
   ],
   "sensors": {
@@ -62,7 +63,8 @@
         {
           "git": "https://github.com/eyelock/assistants",
           "ref": "bd2ca098a71603cc727534dc5f2cd99039011747",
-          "path": "skills/dev/skills/dev-security"
+          "path": "skills/dev",
+          "pick": ["skills/dev-security"]
         }
       ]
     }
