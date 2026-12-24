@@ -379,7 +379,7 @@
               "type": "string",
               "minLength": 1,
               "pattern": "^[A-Za-z0-9][A-Za-z0-9._/:-]*$",
-              "description": "ynh's --model: the model the agent runs on, as the vendor names it (for the claude vendor, an alias such as sonnet or a full name such as claude-sonnet-5-5), or one of the words fast, balanced and deep, which ynh turns into the vendor's own model and which need ynh 0.19.0 or later. ynf passes it unchanged. Letters, digits and . - _ / :, not starting with a dash. Omit it for the vendor's default."
+              "description": "ynh's --model: the model the agent runs on, as the vendor names it (for the claude vendor, an alias such as sonnet or a full name such as claude-sonnet-5-5), or one of the words fast, balanced and deep, which ynh turns into a model of the run's vendor and which need ynh 0.19.0 or later. Not every vendor has every word (the harness's or ynh config's model_tiers can set one), and ynh refuses a word the vendor has no model for. ynf passes it unchanged. Letters, digits and . - _ / :, not starting with a dash. Omit it for the vendor's default."
             },
             "effort": {
               "enum": ["low", "medium", "high"],

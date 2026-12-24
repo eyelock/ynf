@@ -158,7 +158,7 @@ type VendorKeys struct {
 	Env []string `yaml:"env" json:"env,omitempty"`
 }
 
-// ModelWords are the model names ynh resolves to each vendor's own model (ynh 0.19.0 or later).
+// ModelWords are the names ynh resolves to a model of the vendor, where it has one (ynh 0.19.0 or later).
 var ModelWords = []string{"fast", "balanced", "deep"}
 
 // Ynh is the ynh runner's settings.

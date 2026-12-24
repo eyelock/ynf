@@ -69,10 +69,26 @@ default. With a configuration repository, its `defaults` and the repository's me
 rest of the file does. ynf passes `model` and `effort` to ynh unchanged; ynh refuses the run if it has
 no model for a word, or the vendor takes no effort, and ynf records its reason.
 
-**Model words.** `fast`, `balanced` and `deep` are resolved by ynh to the vendor's own model. They need
+**Model words.** ynh turns `fast`, `balanced` and `deep` into a model of the run's vendor. They need
 ynh 0.19.0 or later (capabilities 0.15.0): on an older ynh, on this machine or in the agent image, a
-lane using one is refused with `operator_error` before the run starts. Prefer them in a lane that lists
-more than one vendor, since a vendor's own model name means nothing to another.
+lane using one is refused with `operator_error` before the run starts. Not every vendor has every word.
+ynh 0.19.1 has these built in:
+
+| Vendor | `fast` | `balanced` | `deep` |
+|---|---|---|---|
+| `claude` | `haiku` | `sonnet` | `opus` |
+| `codex` | `gpt-6-luna` | `gpt-5.6-terra` | none |
+| `cursor` | none | none | none |
+| `opencode` | none | none | none |
+
+A `model_tiers` entry in the harness's manifest sets a missing word or replaces a built-in one, for
+example `"model_tiers": {"codex": {"deep": "<model>"}}`. `model_tiers` in ynh's `config.json` does too,
+and wins over the harness's, but only in the ynh home the run reads. A folder or pinned lane run on the
+host gets a ynh home of its own, so your `config.json` does not reach it, and a run in an image reads
+the image's. A word with no model for the run's vendor is refused: the run ends as `operator_error`
+(`model tier "deep" has no model for vendor codex`). `ynf lanes validate` does not check this. In a lane
+that lists more than one vendor, use a word only if each of them has it, since a vendor's own model name
+means nothing to another.
 
 **Vendors and keys.** `run.ynh.vendors` is optional. Without it a run is given `run.env`, as before.
 With it, the lane's own vendor (`run.ynh.vendor`, else `defaults.ynh.vendor`) must be named and listed,
