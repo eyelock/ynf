@@ -424,7 +424,7 @@
                 "cursor",
                 "opencode"
               ],
-              "description": "The vendor CLI that runs the agent, passed to ynh agent run as --backend. The API host of claude, codex or cursor is allowed through the egress proxy without being listed (ADR-007); an opencode lane lists its model provider's hosts in run.egress.allow. Without it ynf passes no --backend and ynh agent run starts claude, whatever the harness's default_vendor says."
+              "description": "The vendor CLI that runs the agent, passed to ynh agent run as --backend. The API host of claude, codex or cursor is allowed through the egress proxy without being listed (ADR-007); an opencode lane lists its model provider's hosts in run.egress.allow. Without it ynf passes --backend claude, whatever YNH_VENDOR, the harness's default_vendor or the user's ynh configuration says."
             },
             "vendors": {
               "type": "object",

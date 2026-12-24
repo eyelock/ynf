@@ -195,6 +195,30 @@ func TestLanesValidate(t *testing.T) {
 	}
 }
 
+// TestLanesShowNotesNoVendor: lanes show of a repository notes a ynh lane that names no vendor.
+func TestLanesShowNotesNoVendor(t *testing.T) {
+	e := setup(t)
+	files := map[string]string{
+		"/repos/o/r/contents/factories/bare/.agents/factory/factory.yaml": "version: 1\nrepos: [o/r]\n",
+		"/repos/o/r/contents/factories/bare/.agents/factory/lanes.yaml": "version: 1\nlanes:\n  bare:\n    kind: originate\n" +
+			"    intake: [{github.search: q, every: 1m}]\n    when: {converged: open_pr}\n    run: {ynh: {harness: .}}\n",
+	}
+	apiHook = func(w http.ResponseWriter, path string) bool {
+		body, ok := files[path]
+		if ok {
+			_ = json.NewEncoder(w).Encode(map[string]any{"type": "file", "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte(body))})
+		}
+		return ok
+	}
+	t.Cleanup(func() { apiHook = nil })
+	if err := os.WriteFile(e.cfg, []byte("version: 1\nfactory: {repo: o/r, path: factories/bare}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, stderr := e.run("--format", "json", "lanes", "show", "bare"); code != 0 || !strings.Contains(out, `"vendor_not_set"`) {
+		t.Fatalf("%d %s %s", code, out, stderr)
+	}
+}
+
 func TestLanesShowSweepItemsReplay(t *testing.T) {
 	e := setup(t)
 	if code, out, stderr := e.run("lanes", "show"); code != 0 || !strings.Contains(out, "\n  fmt:\n") || strings.Contains(out, `"fmt"`) {
@@ -857,6 +881,13 @@ func TestLanesValidateRepo(t *testing.T) {
 	code, out, stderr := e.run("lanes", "validate", "--repo", "o/r", "--file", layer)
 	if code != 0 || !strings.Contains(out, "valid, 2 lanes (fmt, off)") || !strings.Contains(out, "merged over config@c0ffee of o/r") {
 		t.Fatalf("a layer merged: %d %s %s", code, out, stderr)
+	}
+
+	// A ynh lane with no vendor is noted on the merged file, and by lanes show of the repository.
+	bare := filepath.Join(e.dir, "bare.yaml")
+	_ = os.WriteFile(bare, []byte("version: 1\nlanes:\n  bare:\n    kind: originate\n    intake: [{github.search: q, every: 1m}]\n    when: {converged: open_pr}\n    run: {ynh: {harness: .}}\n"), 0o644)
+	if code, out, stderr = e.run("lanes", "validate", "--repo", "o/r", "--file", bare); code != 0 || !strings.Contains(out, "note: /lanes/bare/run/ynh/vendor: ") {
+		t.Fatalf("a merged lane with no vendor: %d %s %s", code, out, stderr)
 	}
 	if code, out, _ := e.run("--format", "json", "lanes", "validate", "--repo", "o/r", "--file", layer); code != 0 || !strings.Contains(out, `"sha": "c0ffee"`) || !strings.Contains(out, `"valid": true`) {
 		t.Fatalf("json: %d %s", code, out)

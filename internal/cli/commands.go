@@ -262,7 +262,9 @@ func (a *app) lanesCmd(ctx context.Context, args []string) error {
 			return err
 		}
 		out := withPins(map[string]any{"valid": true, "file": *file, "lanes": f.Names()}, f.Pins())
-		return a.out(out, fmt.Sprintf("%s: valid, %d lanes (%s)", *file, len(f.Lanes), strings.Join(f.Names(), ", "))+pinLines(f.Pins()))
+		notes := f.VendorNotes()
+		out["notes"] = notes
+		return a.out(out, fmt.Sprintf("%s: valid, %d lanes (%s)", *file, len(f.Lanes), strings.Join(f.Names(), ", "))+pinLines(f.Pins())+noteLines(notes))
 	case "show":
 		fs := a.flags("lanes show")
 		repo := fs.String("repo", "", "")
@@ -321,7 +323,11 @@ func (a *app) lanesCmd(ctx context.Context, args []string) error {
 		if len(resolves) > 0 {
 			shown["resolves"] = resolves
 		}
-		withPins(shown, (&policy.File{Lanes: lanes}).Pins())
+		shownFile := &policy.File{Lanes: lanes}
+		withPins(shown, shownFile.Pins())
+		if notes := shownFile.VendorNotes(); len(notes) > 0 {
+			shown["notes"] = notes
+		}
 		if rp.Config != nil {
 			// Which layer set each value (ADR-006): the configuration repository or the repository.
 			shown["config"] = configLayer(rp.Config)
@@ -669,6 +675,15 @@ func pinLines(pins map[string]policy.Pin) string {
 	return b.String()
 }
 
+// noteLines says each note on its own line, with the path it is about.
+func noteLines(notes []policy.Problem) string {
+	var b strings.Builder
+	for _, n := range notes {
+		fmt.Fprintf(&b, "\nnote: %s: %s", n.Path, n.Message)
+	}
+	return b.String()
+}
+
 // validateMerged checks a repository's lanes.yaml as ynf would use it: laid over the configuration
 // repository's lanes, which a layer alone may depend on, and validated as a whole.
 func (a *app) validateMerged(ctx context.Context, repo, file string, doc []byte) error {
@@ -690,6 +705,9 @@ func (a *app) validateMerged(ctx context.Context, repo, file string, doc []byte)
 		out["config"] = configLayer(rp.Config)
 		text += fmt.Sprintf("\nmerged over config@%s of %s", short(rp.Config.SHA), rp.Config.Where())
 	}
+	notes := rp.File.VendorNotes()
+	out["notes"] = notes
+	text += noteLines(notes)
 	return a.out(out, text)
 }
 

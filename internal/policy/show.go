@@ -28,8 +28,8 @@ const (
 // What Show says of a lane in its notes.
 const (
 	// NoVendorNote is said of a ynh lane that names no vendor.
-	NoVendorNote = "run.ynh.vendor is not set: ynf passes no --backend, so ynh agent run starts claude, " +
-		"whatever the harness's default_vendor says, and claude's API host is allowed."
+	NoVendorNote = "run.ynh.vendor is not set: ynf runs claude (--backend claude), whatever YNH_VENDOR, " +
+		"the harness or your ynh configuration says, and allows claude's API host. Set run.ynh.vendor to name the agent."
 	// NoRunnerNote is said of a lane that names no runner.
 	NoRunnerNote = "run.runner is not set: ynf chooses when the lane runs, ynh when the lane has a ynh block " +
 		"and ynh is detected on the host, else its command block."
