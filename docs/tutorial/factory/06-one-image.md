@@ -37,7 +37,7 @@ Expected, after a few minutes the first time:
 ```text
 built ynf-factory:dev:
   ynf <version>
-  ynh 0.18.2
+  ynh 0.19.1
   ynm <version>
 ```
 
@@ -62,8 +62,12 @@ docker build -q --build-arg YNH_BASE=ynf-factory:dev \
   -t ynf-sandbox-agent:factory "$ctx"
 git -C "$TUTORIAL/ynf-sandbox" pull -q
 ynh image ynf-sandbox --from "$TUTORIAL/ynf-sandbox" --base ynf-sandbox-agent:factory \
-  --entrypoint agent --tag ynf-sandbox-harness:factory
+  --entrypoint agent --tag ynf-sandbox-harness:factory --trust
 ```
+
+`--trust` accepts what the harness runs (its sensors) and writes that acceptance into the image;
+without it ynh refuses to build. The ynh on your machine does the accepting, and the image's ynh
+checks it, so yours must be 0.19.0 or later too.
 
 `ynf-sandbox-harness:factory` is the **factory flavour** of your harness: the same harness lesson 1
 built for one run, now in an image that also carries ynf and ynm.
@@ -144,7 +148,7 @@ ok    forge default            github.com: reached <you>/ynf-sandbox
 ok    tracker tracker          tracker.ynf-sandbox.invalid: its server has the tools it is configured to call
 ok    git                      git version <version>
 --    docker                   not needed: no lane runs in docker here
-ok    ynh                      0.18.2, capabilities 0.11.0, features agent-run-fetches-includes, agent-run-harness-path, delegate-graph-flattens, include-cycles-resolve, run-labels, trust-counts-composed-mcp-servers, trust-folder-includes, trust-show-image, workspace-folders: detected, used by a lane with no runner and a ynh block
+ok    ynh                      0.19.1, capabilities 0.15.0, features agent-run-fetches-includes, agent-run-harness-path, delegate-graph-flattens, image-format-json, include-cycles-resolve, run-labels, trust-counts-composed-mcp-servers, trust-folder-includes, trust-gate, trust-show-image, workspace-folders: detected, used by a lane with no runner and a ynh block
 ok    ynm                      @ynm/cli/<version> linux-<arch> node-<version>
 --    ynr                      not found or not working (ynr: exec: "ynr": executable file not found in $PATH)
 ok    memory                   off: memory.provider is none
@@ -168,7 +172,7 @@ Expected, for each ynh lane:
         focuses: docs, fix-ci, tidy
 ```
 
-`detect`, which names no runner, reads `ynh (detected 0.18.2) on inline` here, since the image's
+`detect`, which names no runner, reads `ynh (detected 0.19.1) on inline` here, since the image's
 ynh answers. `relaxed` is the exception: it is wrong on purpose, so its entry ends in a `FAIL` and a
 `problem:` line saying its `sensor_scope.lint` of `"true"` is not the harness's `golangci-lint run
 ./...` narrowed, and `ynf harness` exits 30. That refusal is what the sandbox's acceptance test

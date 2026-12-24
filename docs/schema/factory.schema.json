@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://eyelock.github.io/ynf/schema/factory.schema.json",
   "title": "ynf factory",
-  "description": "A factory's configuration repository: .agents/factory/factory.yaml, read from its default branch at a resolved commit (ADR-006). Which repositories ynf works on, and the trackers and forges it works with. Default lanes for every enrolled repository go beside it in lanes.yaml.",
+  "description": "A factory's configuration repository: .agents/factory/factory.yaml, read from its default branch, unless the config's factory.ref says otherwise, at a resolved commit (ADR-006). Which repositories ynf works on, and the trackers and forges it works with. Default lanes for every enrolled repository go beside it in lanes.yaml.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -15,6 +15,14 @@
     },
     "version": {
       "const": 1
+    },
+    "title": {
+      "type": "string",
+      "description": "Optional. The factory's name, for a tool to show. ynf does not act on it."
+    },
+    "description": {
+      "type": "string",
+      "description": "Optional. What the factory is for, for a tool to show. ynf does not act on it."
     },
     "repos": {
       "type": "array",

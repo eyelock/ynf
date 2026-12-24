@@ -70,7 +70,11 @@ func (a *app) doctor(ctx context.Context) error {
 			add("store", true, a.cfg.Store)
 			enrolled, err := a.eng.Enrolled(ctx)
 			if fp, ferr := a.eng.Factory(ctx); ferr == nil && fp != nil {
-				add("factory", true, fmt.Sprintf("%s at %.7s (%s)", fp.Repo, fp.SHA, fp.Dir))
+				from := ""
+				if fp.Ref != "" {
+					from = ", from " + fp.Ref + " and not the default branch"
+				}
+				add("factory", true, fmt.Sprintf("%s at %.7s%s (%s)", fp.Repo, fp.SHA, from, fp.Dir))
 			}
 			if err != nil {
 				add("repos", false, err.Error())
@@ -224,9 +228,15 @@ func (a *app) memoryLine() (string, bool) {
 
 func (a *app) lanesCmd(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return withCode(ExitUsage, errors.New("lanes validate|show"))
+		return withCode(ExitUsage, errors.New("lanes validate|show|edit|set|unset|remove|add|starters"))
 	}
 	switch args[0] {
+	case "edit", "set", "unset", "remove":
+		return a.lanesEdit(args[0], args[1:])
+	case "add":
+		return a.lanesAdd(args[1:])
+	case "starters":
+		return a.lanesStarters(args[1:])
 	case "validate":
 		fs := a.flags("lanes validate")
 		file := fs.String("file", ".agents/factory/lanes.yaml", "")
@@ -256,8 +266,19 @@ func (a *app) lanesCmd(ctx context.Context, args []string) error {
 	case "show":
 		fs := a.flags("lanes show")
 		repo := fs.String("repo", "", "")
-		if err := fs.Parse(args[1:]); err != nil {
-			return withCode(ExitUsage, err)
+		file := fs.String("file", "", "")
+		base := fs.String("base", "", "")
+		rest, err := a.parseAnywhere(fs, args[1:])
+		if err != nil {
+			return err
+		}
+		given := map[string]bool{}
+		fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+		if given["file"] || given["base"] {
+			if *file == "" || given["base"] && *base == "" || given["repo"] {
+				return withCode(ExitUsage, errors.New("lanes show --file <path> [--base <path>] [lane]: local files, without --repo"))
+			}
+			return a.lanesShowFile(*file, *base, rest)
 		}
 		e, err := a.engine()
 		if err != nil {
@@ -273,7 +294,11 @@ func (a *app) lanesCmd(ctx context.Context, args []string) error {
 			return withCode(ExitPolicy, err)
 		}
 		lanes := rp.File.Lanes
-		if name := fs.Arg(0); name != "" {
+		var name string
+		if len(rest) > 0 {
+			name = rest[0]
+		}
+		if name != "" {
 			l, ok := lanes[name]
 			if !ok {
 				return withCode(ExitPolicy, fmt.Errorf("%s has no lane %q", *repo, name))
@@ -299,7 +324,7 @@ func (a *app) lanesCmd(ctx context.Context, args []string) error {
 		withPins(shown, (&policy.File{Lanes: lanes}).Pins())
 		if rp.Config != nil {
 			// Which layer set each value (ADR-006): the configuration repository or the repository.
-			shown["config"] = map[string]string{"repo": rp.Config.Repo, "sha": rp.Config.SHA}
+			shown["config"] = configLayer(rp.Config)
 			sources := map[string]map[string]string{}
 			for name := range lanes {
 				src, err := policy.LaneSources(rp.Config.Lanes, rp.Own, name)
@@ -517,8 +542,12 @@ func (a *app) items(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		j, _ := json.MarshalIndent(it, "", "  ")
-		return a.out(it, string(j))
+		shown, err := shownItemOf(ctx, e, it)
+		if err != nil {
+			return err
+		}
+		j, _ := json.MarshalIndent(shown, "", "  ")
+		return a.out(shown, string(j))
 	case "log":
 		log, err := e.Store.Log(ctx, k)
 		if err != nil {
@@ -658,8 +687,8 @@ func (a *app) validateMerged(ctx context.Context, repo, file string, doc []byte)
 	out := withPins(map[string]any{"valid": true, "file": file, "repo": repo, "lanes": names}, rp.File.Pins())
 	text := fmt.Sprintf("%s: valid, %d lanes (%s)", file, len(names), strings.Join(names, ", ")) + pinLines(rp.File.Pins())
 	if rp.Config != nil {
-		out["config"] = map[string]string{"repo": rp.Config.Repo, "sha": rp.Config.SHA}
-		text += fmt.Sprintf("\nmerged over config@%s of %s", short(rp.Config.SHA), rp.Config.Repo)
+		out["config"] = configLayer(rp.Config)
+		text += fmt.Sprintf("\nmerged over config@%s of %s", short(rp.Config.SHA), rp.Config.Where())
 	}
 	return a.out(out, text)
 }
@@ -739,6 +768,19 @@ func replayPolicy(ctx context.Context, e *engine.Engine, k string, doc []byte) (
 		return nil, merr
 	}
 	return rp.File, nil
+}
+
+// configLayer says where the configuration repository's lanes came from; path only when the
+// factory is not at the repository's root, and ref only when it is not from the default branch.
+func configLayer(fp *engine.FactoryPolicy) map[string]string {
+	m := map[string]string{"repo": fp.Repo, "sha": fp.SHA}
+	if fp.Path != "" {
+		m["path"] = fp.Path
+	}
+	if fp.Ref != "" {
+		m["ref"] = fp.Ref
+	}
+	return m
 }
 
 // onlyRepo is the enrolled repository when there is exactly one, so commands can default to it.

@@ -131,7 +131,7 @@ func (r *Run) unmountVolume() {
 		return
 	}
 	_ = os.Remove(r.s.ownerPath(r.ID)) // the lease goes with the volume
-	_ = os.Remove(r.Dir)
+	r.s.removeVolumeDir(r.ID)
 }
 
 // Close takes away any run volume still mounted, such as one whose run never reached its end,

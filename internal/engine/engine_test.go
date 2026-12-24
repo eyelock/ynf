@@ -251,9 +251,23 @@ func (f *fakeForge) DefaultBranch(context.Context, string) (string, error) { ret
 
 func (f *fakeForge) Head(context.Context, string, string) (string, error) { return "c0ffee", nil }
 
-func (f *fakeForge) File(_ context.Context, repo, _, path string) ([]byte, error) {
+// Commit knows the branch next, which holds the files set under "next:", and nothing else but main.
+func (f *fakeForge) Commit(_ context.Context, _, ref string) (string, error) {
+	switch ref {
+	case "main":
+		return "c0ffee", nil
+	case "next":
+		return "decade", nil
+	}
+	return "", forge.ErrNotFound
+}
+
+func (f *fakeForge) File(_ context.Context, repo, sha, path string) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if b, ok := f.files["next:"+repo+":"+path]; ok && sha == "decade" {
+		return b, nil
+	}
 	if b, ok := f.files[repo+":"+path]; ok {
 		if b == nil {
 			return nil, forge.ErrNotFound
@@ -661,6 +675,124 @@ echo '{"exit_code":0,"reason":"converged","session_id":"S-ynh-7","backend":"clau
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return calls
+}
+
+// envYnh is a ynh that records its arguments and the keys it was given.
+func envYnh(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	calls := filepath.Join(dir, "calls")
+	script := `#!/bin/sh
+echo "$*" >> "` + calls + `"
+env | grep -E '_(KEY|TOKEN)=' >> "` + calls + `"
+gofmt -w ./internal/format
+echo '{"exit_code":0,"reason":"converged","session_id":"S-1","backend":"codex","model":"m"}'
+`
+	if err := os.WriteFile(filepath.Join(dir, "ynh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return calls
+}
+
+// withVendors makes the agentic lane one whose vendor comes from defaults.ynh and whose vendors
+// list holds a key for each of claude and codex.
+func withVendors(h *harness, model string) {
+	lanes := strings.Replace(lanesYAML, "  executor: process\n", "  executor: process\n  ynh: {vendor: codex, model: "+model+", effort: low}\n", 1)
+	h.f.lanes = strings.Replace(lanes, `      env: [ANTHROPIC_API_KEY]
+      ynh: {harness: ".", focus: tidy}`, `      env: [GH_READ_TOKEN]
+      ynh:
+        harness: "."
+        focus: tidy
+        vendors:
+          claude: {env: [ANTHROPIC_API_KEY]}
+          codex: {env: [OPENAI_API_KEY]}`, 1)
+	h.e.Getenv = func(k string) string {
+		return map[string]string{"ANTHROPIC_API_KEY": "a", "OPENAI_API_KEY": "o", "GH_READ_TOKEN": "g"}[k]
+	}
+}
+
+// TestARunGetsItsVendorsKeysAndNoOtherListedKey: run.env reaches every run, and of the keys in
+// run.ynh.vendors only those of the lane's vendor, here the one defaults.ynh names.
+func TestARunGetsItsVendorsKeysAndNoOtherListedKey(t *testing.T) {
+	h := newHarness(t)
+	calls := envYnh(t)
+	withVendors(h, "gpt-x")
+	src := filepath.Join(t.TempDir(), "src")
+	git(t, "", "clone", "-q", h.remote, src)
+	manifest := strings.Replace(seedManifest, `"ANTHROPIC_API_KEY"`, `"ANTHROPIC_API_KEY","OPENAI_API_KEY","GH_READ_TOKEN"`, 1)
+	if manifest == seedManifest {
+		t.Fatal("the seed manifest does not list the key")
+	}
+	if err := os.WriteFile(filepath.Join(src, ".agents/harness/plugin.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, src, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-am", "pass both keys")
+	git(t, src, "push", "-q", "origin", "main")
+	h.f.labels[1] = []string{"ynf:agentic"}
+	if err := h.e.Sweep(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if it := h.item(t, 1); it.State != item.Proposed {
+		t.Fatalf("%s %s %+v", it.State, it.Reason, it.LastRun)
+	}
+	b, _ := os.ReadFile(calls)
+	got := string(b)
+	for _, want := range []string{"--backend codex", "--model gpt-x", "--effort low", "OPENAI_API_KEY=o", "GH_READ_TOKEN=g"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "ANTHROPIC_API_KEY=") {
+		t.Errorf("the other vendor's key reached the run:\n%s", got)
+	}
+}
+
+// TestModelWordsNeedYnh019: fast, balanced and deep are refused before the run on an older ynh.
+func TestModelWordsNeedYnh019(t *testing.T) {
+	for _, c := range []struct {
+		model, caps string
+		refused     bool
+	}{{"balanced", "0.11.0", true}, {"deep", "0.14.0", true}, {"fast", "0.15.0", false}, {"gpt-x", "0.11.0", false}} {
+		h := newHarness(t)
+		calls := envYnh(t)
+		withVendors(h, c.model)
+		h.e.HostCapabilities = func(context.Context) (string, error) { return c.caps, nil }
+		h.f.labels[1] = []string{"ynf:agentic"}
+		if err := h.e.Sweep(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		it := h.item(t, 1)
+		b, _ := os.ReadFile(calls)
+		refused := it.LastRun != nil && strings.Contains(it.LastRun.Detail, "needs ynh 0.19.0 or later")
+		if refused != c.refused || c.refused && (len(b) != 0 || it.LastRun.Outcome != "operator_error") {
+			t.Errorf("%s on %s: refused %v, ran %q, %+v", c.model, c.caps, refused, b, it.LastRun)
+		}
+	}
+}
+
+// TestModelWordsAreCheckedAgainstTheImagesYnh: in an agent image it is the image's ynh that runs.
+func TestModelWordsAreCheckedAgainstTheImagesYnh(t *testing.T) {
+	h := newHarness(t)
+	h.e.Interactive = false
+	bin, calls := fakeDocker(t)
+	proxy := filepath.Join(t.TempDir(), "ynf-linux")
+	_ = os.WriteFile(proxy, []byte("x"), 0o755)
+	h.e.Executor = func(string) (executor.Executor, error) { return executor.Docker{Bin: bin, ProxyBinary: proxy}, nil }
+	h.e.BuildImage = func(context.Context, string, policy.Ynh) (string, error) { return "ynf-harness:abc", nil }
+	h.e.ImageHarness = imageCarries(t, testManifest)
+	h.e.ImageCapabilities = func(context.Context, string) (string, error) { return "0.11.0", nil }
+	h.e.Getenv = func(k string) string { return map[string]string{"ANTHROPIC_API_KEY": "k"}[k] }
+	h.f.lanes = strings.Replace(lanesYAML, `focus: tidy, auto_approve: edits`, `focus: tidy, model: deep`, 1)
+	h.f.labels[1] = []string{"ynf:approved"}
+	if err := h.e.Sweep(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	it := h.item(t, 1)
+	b, _ := os.ReadFile(calls)
+	if it.LastRun == nil || !strings.Contains(it.LastRun.Detail, "the agent image's ynh has 0.11.0") || len(b) != 0 {
+		t.Errorf("%+v\n%s", it.LastRun, b)
+	}
 }
 
 func TestYnhRunnerOnTheHost(t *testing.T) {
@@ -1968,6 +2100,119 @@ lanes:
 	none.f.setFile("o/r", ".agents/factory/lanes.yaml", nil)
 	if _, err := none.e.Policy(ctx, "o/r"); err == nil || !strings.Contains(err.Error(), "no configuration repository gives it lanes") {
 		t.Fatalf("no lanes anywhere: %v", err)
+	}
+}
+
+// TestAFactoryAtAPath: one repository holds several factories, each in a folder. ynf reads only the
+// one it is given, two factories' lanes of the same name have different ids, a decision records the
+// folder, and an enrolled repository's own lanes stay at its root.
+func TestAFactoryAtAPath(t *testing.T) {
+	ctx := context.Background()
+	at := func(path string) *harness {
+		h := newHarness(t)
+		h.e.Repos = nil
+		h.e.ConfigRepo, h.e.ConfigPath = "example-org/factories", path
+		for _, dir := range []string{"factories/docs", "factories/lint"} {
+			h.f.setFile("example-org/factories", dir+"/.agents/factory/factory.yaml", []byte("version: 1\nrepos: [o/r]\n"))
+			h.f.setFile("example-org/factories", dir+"/.agents/factory/lanes.yaml", []byte(`version: 1
+lanes:
+  tidy:
+    kind: originate
+    intake: [{github.search: "label:ynf:tidy", every: 5m}]
+    run: {runner: command, command: {argv: ["`+dir+`"]}}
+    when: {converged: open_pr}
+`))
+		}
+		h.f.setFile("example-org/factories", ".agents/factory/lanes.yaml", nil)
+		return h
+	}
+	ids := map[string]bool{}
+	for _, dir := range []string{"factories/docs", "factories/lint"} {
+		h := at(dir)
+		rp, err := h.e.Policy(ctx, "o/r")
+		if err != nil {
+			t.Fatal(err)
+		}
+		tidy := rp.File.Lanes["tidy"]
+		if tidy.Run.Command.Argv[0] != dir || rp.Config.Dir != dir+"/.agents/factory" || rp.Dir != ".agents/factory" {
+			t.Fatalf("%s: read %v, config in %s, repository in %s", dir, tidy.Run.Command.Argv, rp.Config.Dir, rp.Dir)
+		}
+		id := h.e.LaneID(rp, tidy)
+		if id != "github.com/example-org/factories/"+dir+"#tidy" {
+			t.Fatalf("lane id %s", id)
+		}
+		ids[id] = true
+		if own := h.e.LaneID(rp, policy.Lane{Name: "agent"}); own != "github.com/o/r#agent" {
+			t.Fatalf("a lane the repository defines: %s", own)
+		}
+	}
+	if len(ids) != 2 {
+		t.Fatalf("two factories' lanes share an id: %v", ids)
+	}
+
+	h := at("factories/docs")
+	h.f.labels[1] = []string{"ynf:agent"}
+	if _, err := h.e.Start(ctx, engine.StartRequest{Ref: tracker.Ref{Host: "github.com", Key: "o/r#1"}, Lane: "agent"}); err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := h.e.Store.Log(ctx, "item/github.com/o/r/issues/1")
+	if !strings.Contains(string(entries[0].Body), `"config":"example-org/factories","config_sha":"c0ffee","config_path":"factories/docs"`) {
+		t.Fatalf("the decision should record the factory's folder: %s", entries[0].Body)
+	}
+
+	// No factory in that folder is an error that names it, and never falls back to the root's.
+	missing := at("factories/none")
+	missing.f.setFile("example-org/factories", ".agents/factory/factory.yaml", []byte("version: 1\nrepos: [o/r]\n"))
+	if _, err := missing.e.Enrolled(ctx); err == nil || !strings.Contains(err.Error(), "under factories/none") {
+		t.Fatalf("a folder with no factory: %v", err)
+	}
+}
+
+// TestAFactoryAtARef: the configuration repository is read at the ref, and only it; a decision
+// records the ref, unless it is the default branch, and one that names nothing is an error.
+func TestAFactoryAtARef(t *testing.T) {
+	ctx := context.Background()
+	at := func(ref string) *harness {
+		h := newHarness(t)
+		h.e.Repos = nil
+		h.e.ConfigRepo, h.e.ConfigRef = "example-org/factory", ref
+		for prefix, lane := range map[string]string{"": "merged", "next:": "proposed"} {
+			h.f.setFile(prefix+"example-org/factory", ".agents/factory/factory.yaml", []byte("version: 1\nrepos: [o/r]\n"))
+			h.f.setFile(prefix+"example-org/factory", ".agents/factory/lanes.yaml", []byte(`version: 1
+lanes:
+  `+lane+`:
+    kind: originate
+    intake: [{github.search: "label:ynf:x", every: 5m}]
+    run: {runner: command, command: {argv: ["true"]}}
+    when: {converged: open_pr}
+`))
+		}
+		return h
+	}
+	for _, c := range []struct{ ref, sha, lane, recorded string }{
+		{"", "c0ffee", "merged", ""},
+		{"main", "c0ffee", "merged", ""},
+		{"next", "decade", "proposed", "next"},
+	} {
+		h := at(c.ref)
+		rp, err := h.e.Policy(ctx, "o/r")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := rp.File.Lanes[c.lane]; !ok || rp.Config.SHA != c.sha || rp.Config.Ref != c.recorded || rp.SHA != "c0ffee" {
+			t.Fatalf("ref %q: lanes %v, config %s from %q, repository %s", c.ref, rp.File.Names(), rp.Config.SHA, rp.Config.Ref, rp.SHA)
+		}
+		h.f.labels[1] = []string{"ynf:agent"}
+		if _, err := h.e.Start(ctx, engine.StartRequest{Ref: tracker.Ref{Host: "github.com", Key: "o/r#1"}, Lane: "agent"}); err != nil {
+			t.Fatal(err)
+		}
+		entries, _ := h.e.Store.Log(ctx, "item/github.com/o/r/issues/1")
+		if got := strings.Contains(string(entries[0].Body), `"config_sha":"decade","config_ref":"next"`); got != (c.recorded != "") {
+			t.Fatalf("ref %q: the record is %s", c.ref, entries[0].Body)
+		}
+	}
+	if _, err := at("gone").e.Enrolled(ctx); !errors.Is(err, forge.ErrNotFound) || !strings.Contains(err.Error(), "the ref gone") {
+		t.Fatalf("a ref that names nothing: %v", err)
 	}
 }
 

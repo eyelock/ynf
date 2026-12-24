@@ -100,6 +100,22 @@
         },
         "labels": {
           "$ref": "#/$defs/labels"
+        },
+        "ynh": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Settings for the lanes on the ynh runner (those with a run.ynh block that do not name the command runner). A lane's own value wins, then these, then the harness's own setting, then the vendor's default.",
+          "properties": {
+            "vendor": {
+              "$ref": "#/$defs/run/properties/ynh/properties/vendor"
+            },
+            "model": {
+              "$ref": "#/$defs/run/properties/ynh/properties/model"
+            },
+            "effort": {
+              "$ref": "#/$defs/run/properties/ynh/properties/effort"
+            }
+          }
         }
       }
     },
@@ -132,7 +148,7 @@
         "id": {
           "type": "string",
           "pattern": "^[A-Za-z0-9._~:@/#-]+$",
-          "description": "The lane's own id for telemetry, which stays fixed if the repository that defines it moves. Without one the id is where the lane is defined, host first, then its name: github.com/example-org/factory-config#lint-paydown (ADR-006)."
+          "description": "The lane's own id for telemetry, which stays fixed if the repository that defines it moves. Without one the id is where the lane is defined, host first, then its name: github.com/example-org/factory-config#lint-paydown, with the factory's folder after the repository when it has one (ADR-006)."
         },
         "kind": {
           "enum": [
@@ -363,11 +379,11 @@
               "type": "string",
               "minLength": 1,
               "pattern": "^[A-Za-z0-9][A-Za-z0-9._/:-]*$",
-              "description": "ynh's --model: the model the agent runs on, as the vendor names it (for the claude vendor, an alias such as sonnet or a full name such as claude-sonnet-5-5). Letters, digits and . - _ / :, not starting with a dash. Omit it for the vendor's default."
+              "description": "ynh's --model: the model the agent runs on, as the vendor names it (for the claude vendor, an alias such as sonnet or a full name such as claude-sonnet-5-5), or one of the words fast, balanced and deep, which ynh turns into a model of the run's vendor and which need ynh 0.19.0 or later. Not every vendor has every word (the harness's or ynh config's model_tiers can set one), and ynh refuses a word the vendor has no model for. ynf passes it unchanged. Letters, digits and . - _ / :, not starting with a dash. Omit it for the vendor's default."
             },
             "effort": {
               "enum": ["low", "medium", "high"],
-              "description": "ynh's --effort: the reasoning effort the agent is asked to run at. ynh maps it to each vendor's own setting (claude's --effort, codex's model_reasoning_effort) and refuses it, before the run starts, for a vendor with no effort control (cursor). Omit it for the harness's agent.effort, else the vendor's default. Needs ynh 0.10.0 or later. The run records the effort asked for and the effort the backend reported."
+              "description": "ynh's --effort: the reasoning effort the agent is asked to run at. ynh maps it to each vendor's own setting (claude's --effort, codex's model_reasoning_effort) and refuses it, before the run starts, for a vendor with no effort control (cursor). Omit it for defaults.ynh.effort, else the harness's agent.effort, else the vendor's default. Needs ynh 0.10.0 or later. The run records the effort asked for and the effort the backend reported."
             },
             "auto_approve": {
               "enum": [
@@ -406,9 +422,32 @@
                 "claude",
                 "codex",
                 "cursor",
-                "copilot"
+                "opencode"
               ],
-              "description": "The vendor the harness runs. Its API host is allowed through the egress proxy without being listed (ADR-007). Default: the harness's default_vendor, treated as claude for egress."
+              "description": "The vendor CLI that runs the agent, passed to ynh agent run as --backend. The API host of claude, codex or cursor is allowed through the egress proxy without being listed (ADR-007); an opencode lane lists its model provider's hosts in run.egress.allow. Without it ynf passes no --backend and ynh agent run starts claude, whatever the harness's default_vendor says."
+            },
+            "vendors": {
+              "type": "object",
+              "minProperties": 1,
+              "description": "The vendors a ticket may use, each with the names of the variables its runs need. With it, the lane's own vendor (run.ynh.vendor or defaults.ynh.vendor) must be named and be one of them. A run is given run.env and its own vendor's names, and none listed only for another vendor. Without it, everything in run.env is passed, as before.",
+              "propertyNames": {
+                "enum": [
+                  "claude",
+                  "codex",
+                  "cursor",
+                  "opencode"
+                ]
+              },
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "env": {
+                    "$ref": "#/$defs/run/properties/env",
+                    "description": "Names of variables passed from ynf's environment into a run of this vendor, such as its key."
+                  }
+                }
+              }
             },
             "base": {
               "type": "string",

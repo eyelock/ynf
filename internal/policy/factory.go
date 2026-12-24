@@ -14,12 +14,15 @@ import (
 const FactoryFile = "factory.yaml"
 
 // Factory is a configuration repository's factory.yaml: enrolment, and the tracker and forge
-// instances, which are declared only here.
+// instances, which are declared only here. Title and Description name the factory for a tool to
+// show; the engine does not act on them.
 type Factory struct {
-	Version  int                       `yaml:"version" json:"version"`
-	Repos    []string                  `yaml:"repos" json:"repos"`
-	Trackers map[string]map[string]any `yaml:"trackers" json:"trackers,omitempty"`
-	Forges   map[string]map[string]any `yaml:"forges" json:"forges,omitempty"`
+	Version     int                       `yaml:"version" json:"version"`
+	Title       string                    `yaml:"title" json:"title,omitempty"`
+	Description string                    `yaml:"description" json:"description,omitempty"`
+	Repos       []string                  `yaml:"repos" json:"repos"`
+	Trackers    map[string]map[string]any `yaml:"trackers" json:"trackers,omitempty"`
+	Forges      map[string]map[string]any `yaml:"forges" json:"forges,omitempty"`
 }
 
 // LoadFactory validates and reads a factory.yaml.

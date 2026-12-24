@@ -99,6 +99,16 @@ type SpanRef struct {
 	SpanID  string `json:"span_id"`
 }
 
+// Override is what a start gave for one item over its lane, used by every later run of it.
+type Override struct {
+	Vendor string `json:"vendor,omitempty"`
+	Model  string `json:"model,omitempty"`
+	Effort string `json:"effort,omitempty"`
+}
+
+// Empty reports whether the override gives nothing.
+func (o Override) Empty() bool { return o == Override{} }
+
 // Run is the last run's result, as the decider needs it.
 type Run struct {
 	ID       string    `json:"id"`
@@ -106,6 +116,11 @@ type Run struct {
 	Changed  []string  `json:"changed,omitempty"`
 	Detail   string    `json:"detail,omitempty"`
 	Finished time.Time `json:"finished"`
+	// Vendor, Model and Effort are what the run used: what the agent reported, else what it was
+	// asked for. Empty for a run that started no agent, and for a command.
+	Vendor string `json:"vendor,omitempty"`
+	Model  string `json:"model,omitempty"`
+	Effort string `json:"effort,omitempty"`
 }
 
 // Lease is an exclusive claim (ADR-005).

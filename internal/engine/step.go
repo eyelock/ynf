@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -52,6 +53,10 @@ type PolicyRef struct {
 	SHA       string `json:"sha,omitempty"` // the repository's commit its lanes were read at
 	Config    string `json:"config,omitempty"`
 	ConfigSHA string `json:"config_sha,omitempty"`
+	// ConfigPath is the folder in Config that holds the factory; empty is its root.
+	ConfigPath string `json:"config_path,omitempty"`
+	// ConfigRef is what ConfigSHA was resolved from when that is not Config's default branch.
+	ConfigRef string `json:"config_ref,omitempty"`
 	Hash      string `json:"hash"`
 }
 
@@ -60,6 +65,20 @@ func configRepo(rp *RepoPolicy) string {
 		return ""
 	}
 	return rp.Config.Repo
+}
+
+func configPath(rp *RepoPolicy) string {
+	if rp.Config == nil {
+		return ""
+	}
+	return rp.Config.Path
+}
+
+func configRef(rp *RepoPolicy) string {
+	if rp.Config == nil {
+		return ""
+	}
+	return rp.Config.Ref
 }
 
 func configSHA(rp *RepoPolicy) string {
@@ -314,7 +333,7 @@ func (s *step) decideAndAct(ev event.Event) (*event.Event, error) {
 	e.Telemetry.Event(s.ctx, telemetry.EventDecisionMade, itemKey, attribute.String(telemetry.AttrStepID, s.id),
 		attribute.String(telemetry.AttrItemState, string(d.Item.State)), attribute.String(telemetry.AttrCloudeventsEventType, ev.Type))
 
-	rec := DecisionRecord{Input: in, Decision: d, Policy: PolicyRef{Repo: rp.Repo, Dir: rp.Dir, Ref: rp.Base, SHA: rp.SHA, Config: configRepo(rp), ConfigSHA: configSHA(rp), Hash: lane.Hash()}}
+	rec := DecisionRecord{Input: in, Decision: d, Policy: PolicyRef{Repo: rp.Repo, Dir: rp.Dir, Ref: rp.Base, SHA: rp.SHA, Config: configRepo(rp), ConfigSHA: configSHA(rp), ConfigPath: configPath(rp), ConfigRef: configRef(rp), Hash: lane.Hash()}}
 	if err := s.record(it.Key, "decision", rec); err != nil {
 		endDecide(telemetry.OutcomeFailed)
 		return nil, err
@@ -478,6 +497,8 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 	}
 	_, endRun := s.phase(telemetry.SpanRun, runAttrs...)
 	e.Telemetry.Event(s.ctx, telemetry.EventRunStarted, runAttrs...)
+	// over is the item's override; asked is what the agent was started with, set once it starts.
+	var over, asked item.Override
 	// usedHarness and usedFocus are what the run actually used, known once the harness is read.
 	var usedHarness, usedFocus string
 	var installed *runner.Installed // the harness installed into this run's own ynh home, if one was
@@ -498,6 +519,7 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 				rec.HarnessPinURL = installed.PinURL
 			}
 		}
+		used := usedBy(rec, asked)
 		s.run = &rec
 		s.recordRun(it.Key, rec)
 		done := []attribute.KeyValue{attribute.String(telemetry.AttrGenAiResponseModel, telemetry.Scrub(rec.Model))}
@@ -507,6 +529,14 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 		if usedFocus != "" {
 			done = append(done, attribute.String(telemetry.AttrLaneFocus, usedFocus))
 		}
+		for attr, v := range map[string]string{
+			telemetry.AttrRunVendor: used.Vendor, telemetry.AttrRunEffort: used.Effort,
+			telemetry.AttrOverrideVendor: over.Vendor, telemetry.AttrOverrideModel: over.Model, telemetry.AttrOverrideEffort: over.Effort,
+		} {
+			if v != "" {
+				done = append(done, attribute.String(attr, telemetry.Scrub(v)))
+			}
+		}
 		e.Telemetry.RunFinished(s.ctx, rec.Outcome, laneID, rec.Model, telemetry.Usage{
 			InputTokens: rec.InputTokens, OutputTokens: rec.OutputTokens, CacheReadTokens: rec.CacheReadTokens, CostUSD: rec.CostUSD})
 		endRun(rec.Outcome, done...)
@@ -515,6 +545,7 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 			// What the runner reported, for the decider's failure signatures. Empty means the
 			// runner reported nothing, which the decider reads as not known.
 			"bound_by": rec.BoundBy, "harness": rec.Harness, "failed_sensors": anyList(rec.FailedSensors),
+			"vendor": used.Vendor, "model": used.Model, "effort": used.Effort,
 		})
 	}
 	// A run refused or broken before it starts still says what it would have used: the lane's
@@ -524,6 +555,21 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 		return finished(RunRecord{Runner: runnerName, RunnerDetected: detected, Executor: executorName, Outcome: outcome, Detail: err.Error()})
 	}
 
+	var err error
+	if over, err = e.Override(s.ctx, it.Key); err != nil {
+		return fail(runner.Error, err)
+	}
+	// The override goes over the lane as it is now. What the lane no longer allows is refused,
+	// and the keys are checked again here, where this process may not be the one start ran in.
+	if lane, err = withOverride(lane, over); err != nil {
+		return fail(runner.OperatorError, err)
+	}
+	if over.Vendor != "" {
+		if err := e.checkKeys(lane, over.Vendor); err != nil {
+			return fail(runner.OperatorError, err)
+		}
+	}
+
 	ynhHost := e.HostYnh(s.ctx)
 	res, err := runner.Resolve(lane, ynhHost)
 	if err != nil {
@@ -531,6 +577,9 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 	}
 	r, detected := res.Runner, res.Detected
 	runnerName = r.Name()
+	if !over.Empty() && runnerName != "ynh" {
+		return fail(runner.OperatorError, fmt.Errorf("lane %s runs its command here, not ynh, so it cannot use the ticket's vendor, model or effort", lane.Name))
+	}
 	ex, err := e.Executor(lane.Run.Executor)
 	if err != nil {
 		return fail(runner.OperatorError, err)
@@ -716,6 +765,9 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 	}
 	spoolRun := s.beginSpool(&job, ex, spool.Manifest{Run: runID, Lane: laneID, Harness: usedHarness, Focus: usedFocus, Item: it.Key, Step: s.id})
 
+	if y, ok := r.(runner.YnhRunner); ok {
+		asked = item.Override{Vendor: y.Vendor(), Model: y.Cfg.Model, Effort: y.Cfg.Effort}
+	}
 	log := e.log().With("item", it.Key, "run", runID)
 	log.Info("run started", "lane", lane.Name, "runner", r.Name(), "executor", ex.Name(), "image", job.Image, "base", base, "attempt", it.Attempts)
 	start := e.Now()
@@ -766,6 +818,24 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 	return finished(rec)
 }
 
+// usedBy is the vendor, model and effort of a run: what the agent reported, else what it was
+// started with. A run that started no agent used none.
+func usedBy(rec RunRecord, asked item.Override) item.Override {
+	if asked.Empty() {
+		return asked
+	}
+	if rec.Backend != "" {
+		asked.Vendor = rec.Backend
+	}
+	if _, model, ok := strings.Cut(rec.Model, "/"); ok {
+		asked.Model = model
+	}
+	if e := cmp.Or(rec.Effort, rec.EffortRequested); e != "" {
+		asked.Effort = e
+	}
+	return asked
+}
+
 // job describes the run for the executor. A ynh lane on a contained executor runs in an agent
 // image ynf builds from the harness (or the lane's run.image), as the image's own user, with the
 // vendor's API host allowed through the egress proxy (ADR-007, ADR-012).
@@ -779,12 +849,12 @@ func (s *step) job(lane policy.Lane, r runner.Runner, ex executor.Executor, ynhH
 	if getenv == nil {
 		getenv = os.Getenv
 	}
-	for _, name := range lane.Run.Env {
+	y, isYnh := r.(runner.YnhRunner)
+	for _, name := range lane.Run.RunEnv(isYnh) {
 		if v := getenv(name); v != "" {
 			job.Secrets[name] = v
 		}
 	}
-	y, isYnh := r.(runner.YnhRunner)
 	if isYnh {
 		job.Timeout = runTimeout(e.RunTimeout, y.Cfg.Budgets)
 	}
@@ -810,6 +880,9 @@ func (s *step) job(lane policy.Lane, r runner.Runner, ex executor.Executor, ynhH
 				return job, false, fmt.Errorf("lane %s sets auto_approve, which needs ynh capabilities %s; this image's ynh has %s", lane.Name, autoApproveCapabilities, caps)
 			}
 		}
+		if err := s.checkModelWord(lane, y, "this image's", e.HostCapabilities); err != nil {
+			return job, false, err
+		}
 		// ynf does not enforce egress here, but the agent still needs its model's API, so the
 		// hosts the log says the job runner must allow include it.
 		job.Egress = withModelHosts(job.Egress, y)
@@ -827,6 +900,9 @@ func (s *step) job(lane policy.Lane, r runner.Runner, ex executor.Executor, ynhH
 			if !atLeast(caps, autoApproveCapabilities) {
 				return job, false, fmt.Errorf("--auto-approve needs ynh capabilities %s; this machine's ynh has %s", autoApproveCapabilities, caps)
 			}
+		}
+		if err := s.checkModelWord(lane, y, "this machine's", e.HostCapabilities); err != nil {
+			return job, false, err
 		}
 		return job, false, nil
 	}
@@ -857,12 +933,40 @@ func (s *step) job(lane policy.Lane, r runner.Runner, ex executor.Executor, ynhH
 			return job, false, fmt.Errorf("lane %s sets auto_approve, which needs ynh capabilities %s in the agent image; %s has %s: rebuild its base on a newer ynh", lane.Name, autoApproveCapabilities, job.Image, caps)
 		}
 	}
+	if e.ImageCapabilities != nil {
+		if err := s.checkModelWord(lane, y, "the agent image's", func(ctx context.Context) (string, error) {
+			return e.ImageCapabilities(ctx, job.Image)
+		}); err != nil {
+			return job, false, err
+		}
+	}
 	job.Egress = withModelHosts(job.Egress, y)
 	if y.Cfg.Vendor != "" {
 		job.Env["YNH_VENDOR"] = y.Cfg.Vendor
 	}
 	return job, true, nil
 }
+
+// checkModelWord refuses a lane whose model is one of ynh's words (fast, balanced, deep) on a ynh
+// that does not resolve them, before the run starts. ynh is the one whose capabilities are read,
+// and whose says it; a nil capabilities reads nothing.
+func (s *step) checkModelWord(lane policy.Lane, y runner.YnhRunner, whose string, capabilities func(context.Context) (string, error)) error {
+	if capabilities == nil || !slices.Contains(policy.ModelWords, y.Cfg.Model) {
+		return nil
+	}
+	caps, err := capabilities(s.ctx)
+	if err != nil {
+		return fmt.Errorf("read %s ynh capabilities: %w", whose, err)
+	}
+	if !atLeast(caps, modelWordCapabilities) {
+		return fmt.Errorf("lane %s sets model %s, which needs ynh 0.19.0 or later (capabilities %s); %s ynh has %s",
+			lane.Name, y.Cfg.Model, modelWordCapabilities, whose, caps)
+	}
+	return nil
+}
+
+// modelWordCapabilities is ynh 0.19.0's capabilities version, the first release with model words.
+const modelWordCapabilities = "0.15.0"
 
 // withModelHosts adds the lane's vendor's model API hosts to the hosts the lane allows, after
 // them and without repeating one the lane already lists.
@@ -896,7 +1000,7 @@ var proxyVars = []string{"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"}
 // run.env (the model key) or the egress proxy's variables that the harness does not list never
 // arrive, and the run fails in a way that looks like the agent being stuck.
 func (s *step) checkPassthrough(lane policy.Lane, y runner.YnhRunner, h runner.Harness, behindProxy bool) error {
-	need := append([]string(nil), lane.Run.Env...)
+	need := lane.Run.RunEnv(true)
 	if behindProxy {
 		need = append(need, proxyVars...)
 	}

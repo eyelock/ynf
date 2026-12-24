@@ -214,8 +214,10 @@ reuses PIDs and a dead ynf's may belong to another process by the next job; with
 reused PID reads as dead. Another ynf running on the same host and sharing the spool root has a
 lease that reads as alive, so its volumes are left, as are this process's own, and a host that
 cannot say whether a process is running counts it as running. A lease from another host is left,
-since a mount is the host's. A run folder with no lease, such as one made by a ynf that wrote none,
-is left too: ynf cleans up only what it can show it made.
+since a mount is the host's. This cleanup also leaves a run folder with no lease, such as one made
+by a ynf that wrote none: it unmounts only what it can show it made. The limit on `runs/`
+(ADR-011) is separate: with the collector off, a folder with no lease and no end mark may be removed
+once nothing in it has been written to for 7 days and `runs/` is over its limit.
 
 Only ynf's own volumes are found. On Linux that is a tmpfs of source `ynf-run` mounted at the
 run's folder under `runs/`, as the kernel's mount table lists it. On macOS it is the disk image

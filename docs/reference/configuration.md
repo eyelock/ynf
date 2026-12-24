@@ -9,6 +9,8 @@ the folder the file is in.
 | `version` | required | `1`. |
 | `repos` | one of `repos` or `factory` | Enrolled repositories, `owner/name`. ynf reads each one's lanes from its default branch. |
 | `factory.repo` | one of `repos` or `factory` | The factory's configuration repository (ADR-006), `owner/name` or `host/owner/name`. Its `factory.yaml` enrols repositories instead of `repos`, and its `lanes.yaml` lies under every enrolled repository's lanes, below. |
+| `factory.path` | the root | The folder in `factory.repo` that holds the factory, such as `factories/docs`, when the repository holds more than one. No segment may start with a dot. |
+| `factory.ref` | the default branch | The branch, tag or commit to read the factory at, below. |
 | `images.build` | `true` | Build an agent image with `ynh image` (with `--trust` on a ynh that has the trust gate) for a lane that names no published one (`run.image`). `false` on a deployed factory, so it only runs pinned, published images. |
 | `executor` | none | `inline` declares this instance runs inside containment the operator provides: the factory image run as a job (ADR-007, ADR-009). Every run then starts ynh as a process beside ynf, as `inline_user`, using the harness installed in the image; the run's folders and the repository mirror are handed to that user for the run and taken back after. The job runner provides the containment: run the image as root with `--cap-drop ALL --cap-add SETUID --cap-add SETGID --cap-add CHOWN --security-opt no-new-privileges`, and a network policy allowing the forge, the model API and the lane's hosts. Never set it outside such a container. |
 | `inline_user` | `ynh` | The user inline runs run as. It must not be the user ynf runs as, so the run cannot read ynf's environment or token. |
@@ -28,7 +30,7 @@ the folder the file is in.
 | `memory.endpoint` | none | The hosted ynm's MCP endpoint, for `transport: http`. |
 | `memory.token_env` | none | The variable holding the bearer token for `transport: http`, such as a machine token from your identity provider's client-credentials grant; its subject is the writer in ynm's audit log. A shared static token names no one, so every worker's writes are recorded as `token:static`; records still land in ynf's namespace. ynf refuses to start without it. |
 | `memory.level` | `personal`; `distributed` over http | The level ynf writes at. A shared store keeps nothing at the personal level, so writes to one say `distributed`. |
-| `telemetry.spool` | none | The spool root (ADR-011), relative to the file's folder. ynf writes its own telemetry to `factory/` under it, gives each run a folder at `runs/<run id>/` and a manifest at `manifests/<run id>.json`, and starts each run with `YNR_SPOOL` set to its own folder. Put it on a filesystem of its own, apart from `work_dir` and the store, such as a tmpfs (ADR-007). Without it, ynf writes where the environment says, as [See ynf in OpenTelemetry](../how-to/see-ynf-in-opentelemetry.md) describes. |
+| `telemetry.spool` | none | The spool root (ADR-011), relative to the file's folder. ynf writes its own telemetry to `factory/` under it, gives each run a folder at `runs/<run id>/` and a manifest at `manifests/<run id>.json`, and starts each run with `YNR_SPOOL` set to its own folder. Put it on a filesystem of its own, apart from `work_dir` and the store, such as a tmpfs (ADR-007). With the collector off, ynf keeps `runs/` within a limit ([Run folders under the spool root](#run-folders-under-the-spool-root)). Without it, ynf writes where the environment says, as [See ynf in OpenTelemetry](../how-to/see-ynf-in-opentelemetry.md) describes. |
 | `telemetry.run_quota` | `64MiB` | How large a run's folder may grow (`KiB`, `MiB` or `GiB`). Where the host allows it the folder is a volume of its own of that size, and a write past it fails, and a volume left by a ynf that was killed is cleaned up by the next job at its start, which keeps its spool files in the run capture first; elsewhere ynf removes the largest files from it, which bounds a flood but is not a hard limit. ADR-007 says which executor and host gets which. The size is also written to each run's manifest as `run_quota_bytes`, and `ynr serve` stops reading a run folder that exceeds it. |
 | `telemetry.collector.enabled` | `false` | Start `ynr serve` on the spool for the length of a factory job (below). Off by default, and never turned on because `ynr` was found (ADR-012). Needs `telemetry.spool`, `collector.id` and an upstream. |
 | `telemetry.collector.id` | required when enabled | The collector's identity: the runner pool or the host the job runs on, stable from one job to the next. Never the job's own id. Lower-case letters, digits, `.`, `_` and `-`, as `ynr serve` asks. |
@@ -73,6 +75,33 @@ repository permissions, which is a reading of the code and not a tested list:
 | Commit statuses: read | Commit statuses on a head commit. |
 | Administration: read | Branch protection's required checks. Optional: without it ynf reads the rulesets, and when neither can be read every check gates a pull request (`ynf doctor` says so). |
 
+## Run folders under the spool root
+
+With `telemetry.collector.enabled` off, a run's folder and manifest stay under the spool root after
+it ends, so that a `ynr serve` of your own can ship them. ynf keeps them within a limit: at the end
+of a run, while `runs/` holds more than 256 MiB or 50,000 files, it removes the oldest ended runs,
+each with its manifest. It does this for `runs/` alone; the limit does not count `factory/`.
+
+- A run has ended when ynf marked it so, with `manifests/<run id>.ended`. A run with no mark, such
+  as one whose ynf was killed, counts as ended once nothing in its folder has been written to for 7
+  days. A run that is still going is never removed.
+- A run whose folder holds no files is skipped: its folder, manifest and mark stay, whatever the
+  limit. That includes a run a `ynr serve` of your own has shipped and deleted the files of.
+- A run ynf cannot remove in full, such as one with a file in a folder ynf may not write to, is
+  marked with `manifests/<run id>.stuck`. The next oldest run goes in its place, and ynf tries the
+  marked one again after 7 days.
+- Each removal is counted in `manifests/.ynf.trim`, one JSON line for each pass:
+  `{"pass","at","files","bytes","through"}`, where `through` is the modification time of the newest
+  file removed. A pass counts runs before it removes them, so one that meets a run it cannot
+  remove adds further lines with the same `pass`; the last line of a pass is the true one. Where a
+  line cannot be written, nothing more is removed.
+- Removing a run loses what nothing has shipped, apart from what is in the run capture.
+- With the collector on, ynf removes nothing: `ynr serve` ships the files. ynf also removes nothing
+  while a `ynr serve` it started is running.
+
+A run whose folder is a volume of its own (`telemetry.run_quota`) leaves neither folder nor
+manifest behind: both are removed when the volume is taken away.
+
 ## A factory job with the collector on
 
 With `telemetry.collector.enabled`, a factory job starts `ynr serve` on the spool and stops it at
@@ -114,11 +143,37 @@ else, asked with `ynr info --format json`. `ynf doctor` shows what it found. Fin
 ## The configuration repository
 
 A factory's configuration lives outside the repositories it works on, in a repository of its own,
-read from its default branch at a resolved commit (ADR-006). In its factory folder
-(`.agents/factory/`, or a fallback):
+read from its default branch, unless `factory.ref` says otherwise, at a resolved commit (ADR-006), in its factory folder
+(`.agents/factory/`, or a fallback).
+
+One repository can hold several factories, each in a folder of its own. `factory.path` says which
+one this ynf runs, and the factory folder is then looked for under it and nowhere else:
+
+```yaml
+factory: { repo: example-org/factories, path: factories/docs }
+```
+
+`factory.ref` reads the factory at a branch, tag or commit instead of the default branch, to try a
+change before it is merged, or to pin a factory to one version:
+
+```yaml
+factory: { repo: example-org/factories, path: factories/docs, ref: feat/new-lane }
+```
+
+A branch or tag is resolved to a commit afresh each time ynf reads its policy; only a full commit
+SHA never moves. **A factory at a ref may be running rules nobody has reviewed:** anyone who can
+push to that branch can change which tickets are worked on, and how. `ynf doctor` and `ynf lanes
+show` say when the factory is not from the default branch, and every decision records the ref as
+`config_ref`.
+
+Both are only for the configuration repository: an enrolled repository's own `lanes.yaml` is
+always read at its root, from its default branch. The factory folder holds:
 
 - `factory.yaml`, validated against [`docs/schema/factory.schema.json`](../schema/factory.schema.json):
   `version: 1`, the enrolled `repos`, and the `trackers` and `forges` the factory works with.
+  It may also give a `title` and a `description`, both text, which name the factory for a tool to
+  show (`ynf factory show --file` reports them, and [`factory edit` and `factory init`](cli.md#creating-and-editing-a-factory) set them). ynf does not act on them, and a file without them
+  behaves the same.
   A forge besides the default one, such as a GitHub Enterprise Server, is declared by name with
   `provider: github`, its `url` and the `token_env` holding ynf's token for it; its repositories
   are enrolled as `host/owner/name`, and everything about them (searches, clones, pushes, pull

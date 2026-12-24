@@ -83,6 +83,13 @@ type Spool struct {
 	// run's end captures nothing. Nil means it is not.
 	Shipping func() bool
 
+	// Collector is the configuration's telemetry.collector.enabled: ynr serve ships the runs'
+	// files, so ynf removes none of them.
+	Collector bool
+	// RunsBytes and RunsFiles are the limit on runs/; default RunsByteLimit and RunsFileLimit.
+	RunsBytes int64
+	RunsFiles int
+
 	// Volumes make a run's folder a size-limited filesystem of its own, so the quota is hard. Nil,
 	// or a host that does not allow one, keeps the quota watcher as the bound.
 	Volumes Volumes
@@ -99,6 +106,9 @@ type Spool struct {
 	captured map[string]string // run id to its capture folder
 	done     map[string]bool   // files already captured, by path under the root
 	active   map[string]*Run   // runs whose folder is a volume, until it is taken away
+	running  map[string]bool   // runs begun and not ended
+
+	limitMu sync.Mutex // one pass over runs/ at a time
 }
 
 // New makes the layout under root: factory/ and manifests/ for ynf alone, runs/ that a run user
@@ -116,7 +126,7 @@ func New(root string, quota int64, log *slog.Logger) (*Spool, error) {
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return nil, fmt.Errorf("spool: %w", err)
 	}
-	s := &Spool{Root: root, Quota: quota, Log: log, captured: map[string]string{}, done: map[string]bool{}, active: map[string]*Run{}}
+	s := &Spool{Root: root, Quota: quota, Log: log, captured: map[string]string{}, done: map[string]bool{}, active: map[string]*Run{}, running: map[string]bool{}}
 	for _, d := range []struct {
 		name string
 		mode os.FileMode
@@ -249,6 +259,8 @@ func (s *Spool) BeginWith(m Manifest, imageUser, volume bool) (*Run, error) {
 		_ = os.Remove(dir)
 		return nil, fmt.Errorf("spool: %w", err)
 	}
+	_ = os.Remove(s.endedPath(m.Run)) // this run has not ended, whatever an earlier one of its name did
+	_ = os.Remove(s.stuckPath(m.Run))
 	r := &Run{ID: m.Run, Dir: dir, s: s, stop: make(chan struct{}), done: make(chan struct{})}
 	if volume {
 		r.vol = s.mount(dir)
@@ -268,6 +280,9 @@ func (s *Spool) BeginWith(m Manifest, imageUser, volume bool) (*Run, error) {
 		_ = os.Remove(dir)
 		return nil, err
 	}
+	s.mu.Lock()
+	s.running[m.Run] = true
+	s.mu.Unlock()
 	if r.vol != nil {
 		// A volume without a lease is never cleaned up after: failing to write one costs only that.
 		if err := s.writeOwner(m.Run, s.Volumes.Backing(dir)); err != nil {
@@ -293,7 +308,8 @@ func (s *Spool) Capture(runID, dir string) {
 
 // End stops holding the folder to its quota and, when nothing will ship what is in it, copies
 // those files into dir, the run's capture (ADR-010). A folder that is a volume is shipped or
-// captured, then taken away. It is safe to call on a nil Run.
+// captured, then taken away, with its manifest. A plain folder is marked ended and stays, until
+// runs/ is over its limit and it is among the oldest. It is safe to call on a nil Run.
 func (r *Run) End(dir string) {
 	if r == nil {
 		return
@@ -303,17 +319,28 @@ func (r *Run) End(dir string) {
 	}
 	<-r.done
 	r.s.Capture(r.ID, dir)
+	defer r.s.limitRuns() // after what this run leaves is kept
 	if r.vol != nil {
+		r.s.stopped(r.ID) // its lease keeps it from the limit until it is taken away
 		r.finishVolume(dir)
 		return
 	}
-	if r.s.isShipping() {
-		return // ynr serve ships them, and the sweep at the job's end takes what it did not
+	// With ynr serve running, it ships them, and the sweep at the job's end takes what it did not.
+	if !r.s.isShipping() {
+		if n := copyFiles(r.s, filepath.Join(RunsDir, r.ID), dir, &budget{left: RunCaptureLimit}); n > 0 {
+			r.s.Log.Info("spool files kept in the run capture", "run", r.ID, "files", n, "dir", dir)
+		}
 	}
-	n := copyFiles(r.s, filepath.Join(RunsDir, r.ID), dir, &budget{left: RunCaptureLimit})
-	if n > 0 {
-		r.s.Log.Info("spool files kept in the run capture", "run", r.ID, "files", n, "dir", dir)
-	}
+	// Only now: once marked, another ynf sharing the spool root may remove the folder.
+	r.s.markEnded(r.ID)
+	r.s.stopped(r.ID)
+}
+
+// stopped takes a run off the ones this process has not ended.
+func (s *Spool) stopped(id string) {
+	s.mu.Lock()
+	delete(s.running, id)
+	s.mu.Unlock()
 }
 
 // Trimmed is how many files the quota removed from the run's folder.

@@ -10,12 +10,22 @@ const (
 	AttrStepID = "ynf.step.id"
 	// The run's id, the step id and the run's number within the step. Never on a metric.
 	AttrRunID = "ynf.run.id"
-	// The lane's id: where the lane is defined, host first, then its name, or the lane's own explicit id. ynr stamps it on a run's records from ynf's run manifest, on ynf's behalf.
+	// The lane's id: where the lane is defined, host first (with the factory's folder when it has one), then its name, or the lane's own explicit id. ynr stamps it on a run's records from ynf's run manifest, on ynf's behalf.
 	AttrLane = "ynf.lane"
 	// The harness the run actually used, so a repository that overrides a lane shows as a variant of the same factory. ynr stamps it from ynf's run manifest, on ynf's behalf.
 	AttrLaneHarness = "ynf.lane.harness"
 	// The focus the run actually used. ynr stamps it from ynf's run manifest, on ynf's behalf.
 	AttrLaneFocus = "ynf.lane.focus"
+	// The vendor the run's agent used. Absent for a command, and a run that started no agent.
+	AttrRunVendor = "ynf.run.vendor"
+	// The effort the run's agent reported, else the one it was asked for.
+	AttrRunEffort = "ynf.run.effort"
+	// The vendor the item's start asked for over its lane, when it asked for one.
+	AttrOverrideVendor = "ynf.override.vendor"
+	// The model the item's start asked for over its lane, when it asked for one.
+	AttrOverrideModel = "ynf.override.model"
+	// The effort the item's start asked for over its lane, when it asked for one.
+	AttrOverrideEffort = "ynf.override.effort"
 	// The SHA-256 of the lane's normalised form, recorded with every decision (ADR-006).
 	AttrPolicyHash = "ynf.policy.hash"
 	// The epoch of the lease the step holds (ADR-005).
