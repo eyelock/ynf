@@ -52,16 +52,22 @@ func (in Inline) Run(ctx context.Context, j Job) (Output, error) {
 	if err != nil {
 		return Output{}, fmt.Errorf("inline: the run user %q: %w", name, err)
 	}
-	uid, _ := strconv.Atoi(u.Uid)
-	gid, _ := strconv.Atoi(u.Gid)
-	if uid == os.Getuid() {
+	uid, err := parseID(u.Uid)
+	if err != nil {
+		return Output{}, fmt.Errorf("inline: the run user %q has an unusable uid: %w", name, err)
+	}
+	gid, err := parseID(u.Gid)
+	if err != nil {
+		return Output{}, fmt.Errorf("inline: the run user %q has an unusable gid: %w", name, err)
+	}
+	if int64(uid) == int64(os.Getuid()) {
 		return Output{}, fmt.Errorf("inline: ynf runs as %s, the run user: run ynf as another user, or the run could read its credentials", name)
 	}
 	owned := append([]string{j.Worktree, j.RunDir}, j.Share...)
 	if j.Spool != "" {
 		owned = append(owned, j.Spool) // the run's own folder, and only that one
 	}
-	if err := in.chownAll(owned, uid, gid); err != nil {
+	if err := in.chownAll(owned, int(uid), int(gid)); err != nil {
 		return Output{}, fmt.Errorf("inline: hand the run's folders to %s: %w", name, err)
 	}
 	// Whatever happens, take them back: ynf commits, pushes and cleans up as itself.
@@ -88,7 +94,17 @@ func (in Inline) Run(ctx context.Context, j Job) (Output, error) {
 			c.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uid, Gid: gid}}
 		}
 	}
-	return runAs(ctx, j.Timeout, j.Worktree, j.Argv[0], j.Argv[1:], env, func(c *exec.Cmd) { set(c, uint32(uid), uint32(gid)) })
+	return runAs(ctx, j.Timeout, j.Worktree, j.Argv[0], j.Argv[1:], env, func(c *exec.Cmd) { set(c, uid, gid) })
+}
+
+// parseID reads a numeric user or group id, refusing anything that does not fit in 32 bits
+// unsigned: a negative or oversized id must never wrap into some other user, root included.
+func parseID(s string) (uint32, error) {
+	n, err := strconv.ParseUint(s, 10, 32)
+	if err != nil {
+		return 0, fmt.Errorf("id %q is not a number from 0 to 4294967295: %w", s, err)
+	}
+	return uint32(n), nil
 }
 
 func (in Inline) chownAll(paths []string, uid, gid int) error {
