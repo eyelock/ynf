@@ -34,6 +34,7 @@
   * [CLI](/reference/cli.md)
   * [Configuration](/reference/configuration.md)
   * [Lanes](/reference/lanes.md)
+  * [Performance](/reference/performance.md)
 
 * **Explanation**
   * [Explanation overview](/explanation/README.md)
