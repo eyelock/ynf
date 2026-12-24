@@ -1,0 +1,21 @@
+{
+  "name": "ynf",
+  "owner": {
+    "name": "eyelock"
+  },
+  "metadata": {
+    "description": "Use ynf to turn tickets into draft pull requests, or contribute to ynf."
+  },
+  "plugins": [
+    {
+      "name": "ynf-guide",
+      "source": "./",
+      "description": "Use ynf: set up a factory, write lanes, run sweeps and work out why an item is stuck. One skill, useful whether or not ynf is installed."
+    },
+    {
+      "name": "ynf-dev",
+      "source": "./.agents",
+      "description": "Contribute to ynf itself: where the code lives, the checks and how a change ships."
+    }
+  ]
+}

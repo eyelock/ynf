@@ -1,0 +1,28 @@
+{
+  "name": "ynf",
+  "interface": {
+    "displayName": "ynf"
+  },
+  "plugins": [
+    {
+      "name": "ynf-guide",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE"
+      }
+    },
+    {
+      "name": "ynf-dev",
+      "source": {
+        "source": "local",
+        "path": "./.agents"
+      },
+      "policy": {
+        "installation": "AVAILABLE"
+      }
+    }
+  ]
+}

@@ -21,6 +21,24 @@ Or from source: `make build`, then `bin/ynf`.
 - [The sandbox](sandbox/README.md): a disposable repository with planted problems and expected
   outcomes, and `make e2e`, the factory's acceptance test
 
+## Use it with your AI assistant
+
+The `ynf-guide` plugin teaches your assistant to set ynf up and troubleshoot it.
+
+```bash
+claude plugin marketplace add eyelock/ynf && claude plugin install ynf-guide@ynf
+copilot plugin marketplace add eyelock/ynf && copilot plugin install ynf-guide@ynf
+codex plugin marketplace add eyelock/ynf && codex plugin add ynf-guide@ynf
+```
+
+To add the skill to a ynh harness of your own:
+
+```bash
+ynh include add <harness> github.com/eyelock/ynf --path .agents --pick skills/ynf-guide
+```
+
+To work on ynf itself, see [AGENTS.md](AGENTS.md).
+
 ## Developing
 
 ```bash
