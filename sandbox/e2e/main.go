@@ -13,10 +13,11 @@
 // items and the stats are the same after as before. It merges a pull request into the sandbox's
 // main, so it is the last thing e2e does, and `make reset` is what undoes it.
 //
-// With ynm installed, memory is part of the check: every item that ran must have its step memory
-// (ynf.step.v1, for its last run) and a failure memory (ynf.failure.v1) per failure signature, in
-// the sandbox's namespace. -forget-memory empties that namespace, which `make reset` does, so
-// every run starts from the same memory.
+// With ynm installed and no -image, memory is part of the check: every item that ran must have a
+// failure memory (ynf.failure.v1) in the sandbox's namespace for each failure signature, and no
+// step record (ynf.step.v1) may be there. Otherwise the run says why memory is not checked.
+// -forget-memory empties that namespace, which `make reset` does, so every run starts from the same
+// memory.
 //
 // -memory-outage proves ADR-008's promise that a ynm outage loses nothing: ynm is made unreachable
 // for the whole run (a shim first on PATH that fails while a flag file exists, in front of a
@@ -263,14 +264,14 @@ func run(root, repo, factory, image string, outage bool, lanes []string, timeout
 	cfg := filepath.Join(tmp, "config.yaml")
 	// A short lease so the crash test's restart comes about half a minute after the kill.
 	// Memory is explicit: ynm in the sandbox's namespace when it is installed, and checked;
-	// otherwise off, and said so.
+	// otherwise off, and said why.
 	_, ynmErr := exec.LookPath("ynm")
 	memoryOn := ynmErr == nil && image == ""
 	mem := "memory: {provider: none}\n"
 	if memoryOn {
 		mem = "memory: {provider: ynm, namespace: \"" + memoryNamespace + "\"}\n"
 	} else {
-		fmt.Println("memory not checked: ynm is not installed")
+		fmt.Println("memory not checked: " + memoryOffReason(image))
 	}
 	var down *ynmOutage
 	if outage {
@@ -883,6 +884,15 @@ func listMemory(repo string, since time.Time) ([]memoryRecord, error) {
 		}
 	}
 	return mine, nil
+}
+
+// memoryOffReason says why a run leaves memory off. A factory image is the reason whether or not
+// ynm is on this machine: ynf runs inside the image, so installing ynm here would not change it.
+func memoryOffReason(image string) string {
+	if image != "" {
+		return "ynf runs in a factory image (-image)"
+	}
+	return "ynm is not installed"
 }
 
 // forgetMemory tombstones every memory in the sandbox's namespace, so the next run starts from
