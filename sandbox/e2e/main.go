@@ -13,10 +13,11 @@
 // items and the stats are the same after as before. It merges a pull request into the sandbox's
 // main, so it is the last thing e2e does, and `make reset` is what undoes it.
 //
-// With ynm installed, memory is part of the check: every item that ran must have its step memory
-// (ynf.step.v1, for its last run) and a failure memory (ynf.failure.v1) per failure signature, in
-// the sandbox's namespace. -forget-memory empties that namespace, which `make reset` does, so
-// every run starts from the same memory.
+// With ynm installed and no -image, memory is part of the check: every item that ran must have a
+// failure memory (ynf.failure.v1) in the sandbox's namespace for each failure signature, and no
+// step record (ynf.step.v1) may be there. Otherwise the run says why memory is not checked.
+// -forget-memory empties that namespace, which `make reset` does, so every run starts from the same
+// memory.
 //
 // -memory-outage proves ADR-008's promise that a ynm outage loses nothing: ynm is made unreachable
 // for the whole run (a shim first on PATH that fails while a flag file exists, in front of a
