@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"os/user"
 	"runtime"
 	"strconv"
 	"strings"
@@ -144,13 +143,13 @@ func (in Inline) RunUID(_ context.Context, _ Job) (uint32, bool, error) {
 	if name == "" {
 		name = "ynh"
 	}
-	u, err := user.Lookup(name)
+	u, err := in.lookup(name)
 	if err != nil {
 		return 0, false, fmt.Errorf("the run user %q: %w", name, err)
 	}
-	uid, err := parseUID(u.Uid)
+	uid, err := parseID(u.Uid)
 	if err != nil {
-		return 0, false, errors.New("the run user has no numeric id")
+		return 0, false, errors.New("the run user has no usable id")
 	}
-	return uid, uid != uint32(os.Getuid()), nil
+	return uint32(uid), uid != os.Getuid(), nil
 }
