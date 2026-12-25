@@ -1,6 +1,6 @@
 # Performance
 
-What ynf's commands cost, measured on 2026-12-24 with [`scripts/perf.py`](https://github.com/eyelock/ynf/blob/develop/scripts/perf.py),
+What ynf's commands cost, measured on 2026-12-24 and 2026-12-25 with [`scripts/perf.py`](https://github.com/eyelock/ynf/blob/develop/scripts/perf.py),
 on the latest release, 0.6.0, and on `develop` at 0e4e982. The two do not differ beyond noise. The
 times are ynf's own, plus its git: the agent is a shell one-liner and GitHub is a local fake.
 
@@ -20,7 +20,9 @@ the options.
 ## Method
 
 - **Machine:** Apple M2, 8 cores, 16 GB, macOS 27.3.1, git 2.54.0, Docker 27.4.0. Load average was
-  2 to 12 while measuring.
+  2 to 12 on 2026-12-24 and 3 to 9 on 2026-12-25.
+- **Dates:** the tables for commands that read and edit, for sweeps with items due and for runs with a
+  delay, and the `shadow report` row, are from 2026-12-25. The rest is from 2026-12-24.
 - **Repository:** 2000 Go files of about 4 KB each and 500 commits, unless a table says otherwise. A
   local bare repository stands in for GitHub's git.
 - **GitHub:** a local server. It adds no delay unless a table says 100 ms for each request.
@@ -45,57 +47,78 @@ The first start is macOS checking a binary it has not seen.
 
 ## Commands that read and edit
 
-Times in ms, on `develop`, by the number of items in the store.
+Times in ms, as 0.6.0 / `develop`, by the number of items in the store.
 
 | Command | 100 | 1000 | 5000 |
 |---|---|---|---|
-| `lanes validate`, with or without `--repo` | 20-30 | 18-20 | 16-18 |
-| `items show`, `items log`, `replay`, `items release`, `shadow ls` | 19-22 | 17-18 | 16-17 |
-| `items ls` | 24 | 34 | 110 |
-| `lanes show`, `harness`, `forges`, `trackers`, `ticket` | 42-74 | 25-66 | 24-49 |
-| `pause`, `resume` | 53-56 | 39-41 | 39 |
-| `doctor` | 137 | 95 | 74 |
-| `stats` | 62 | 91 | 291 |
-| `sweep`, nothing due | 66 | 136 | 556 |
-| `handle`, an issue event | 83 | 133 | 467 |
-| `handle`, a schedule event | 67 | 122 | 475 |
+| `lanes validate`, with or without `--repo` | 17-19 / 18-20 | 17-19 / 17-20 | 17-20 / 19-20 |
+| `items show`, `items log`, `replay`, `items release`, `shadow ls` | 16-17 / 17-18 | 17-18 / 16-17 | 17-18 / 17-33 |
+| `items ls` | 19 / 19 | 38 / 36 | 112 / 96 |
+| `lanes show --repo`, `harness`, `forges`, `trackers`, `ticket` | 23-50 / 25-43 | 24-43 / 24-40 | 25-39 / 25-50 |
+| `pause`, `resume` | 39-43 / 39-41 | 42-52 / 41 | 42 / 44-52 |
+| `doctor` | 64 / 51 | 68 / 80 | 51 / 51 |
+| `stats` | 53 / 47 | 94 / 93 | 325 / 268 |
+| `sweep`, nothing due | 63 / 55 | 152 / 147 | 595 / 514 |
+| `handle`, an issue event | 64 / 64 | 143 / 138 | 491 / 508 |
+| `handle`, a schedule event | 62 / 48 | 135 / 126 | 502 / 441 |
 
-With `ynm` on `PATH` and a store for it, `doctor` takes 280 ms, 200 ms of it `ynm` starting.
+With `ynm` on `PATH` and a store for it, `doctor` takes 280 ms on `develop`, 200 ms of it `ynm`
+starting. This was not run on 0.6.0.
+
+The commands that show and change factory and lanes files work on local files and do not read the
+store. The lanes file here has 10 lanes (2.4 KB).
+
+| Command | 0.6.0 | develop |
+|---|---|---|
+| `factory show` | 17 | 18 |
+| `factory edit`, one setting | 22 | 23 |
+| `factory init` | 29 | 23 |
+| `lanes show --file` | 34 | 23 |
+| `lanes edit`, one setting | 36 | 34 |
+| `lanes set` | 46 | 31 |
+| `lanes unset` | 46 | 33 |
+| `lanes remove` | 40 | 30 |
+| `lanes add --copy` | 64 | 44 |
+| `lanes starters` | 18 | 25 |
 
 ## A sweep with items due
 
 An item in review is due again after `poll.review`, 5 minutes by default, and `ynf serve` sweeps
-every minute. Times on `develop`; each due item is one open pull request and costs 7 API requests,
-made one after another.
+every minute. Times are 0.6.0 / `develop`; each due item is one open pull request and costs 7 API
+requests, made one after another.
 
 | Items due | Delay per request | 100 items | 1000 items | 5000 items |
 |---|---|---|---|---|
-| 10 | none | 0.24 s | 0.39 s | 1.5 s |
-| 100 | none | 1.9 s | 2.8 s | 10 s |
-| 10 | 100 ms | 8.5 s | 8.7 s | 10 s |
-| 100 | 100 ms | 77 s | 78 s | 90 s |
+| 10 | none | 0.21 / 0.19 s | 0.45 / 0.41 s | 1.7 / 1.4 s |
+| 100 | none | 1.8 / 1.5 s | 3.2 / 2.8 s | 12 / 12 s |
+| 10 | 100 ms | 8.8 / 8.5 s | 8.8 / 9.1 s | 9.9 / 10 s |
+| 100 | 100 ms | 77 / 78 s | 78 / 80 s | 86 / 86 s |
 
 ## Runs
 
 One ticket to a draft pull request, with 100 items in the store. In the delayed `sweep`, one or
 two items already in the store were due as well.
 
-| Command | 0.6.0 | develop | develop, 100 ms per request |
-|---|---|---|---|
-| `start` | 786 ms | 795 ms | 2.8 s |
-| `start`, the repository not cloned yet | 936 ms | 891 ms | 2.9 s |
-| `start --detach` | 42 ms | 39 ms | 1.1 s |
-| `sweep`, one new ticket | 796 ms | 745 ms | 2.9 s |
-| `handle`, one new ticket | 845 ms | 752 ms | 2.8 s |
-| `shadow run`, 1 candidate | 765 ms | 690 ms | 1.8 s |
-| `shadow run`, 5 candidates | 3.4 s | 3.1 s | 5.1 s |
-| `start`, docker executor | 986 ms | 944 ms | |
+| Command | 0.6.0 | develop | 0.6.0, 100 ms per request | develop, 100 ms per request |
+|---|---|---|---|---|
+| `start` | 786 ms | 795 ms | 2.7 s | 2.6 s |
+| `start`, the repository not cloned yet | 936 ms | 891 ms | 2.8 s | 2.8 s |
+| `start --detach` | 42 ms | 39 ms | 1.0 s | 1.0 s |
+| `sweep`, one new ticket | 796 ms | 745 ms | 2.7 s | 3.4 s |
+| `handle`, one new ticket | 845 ms | 752 ms | 2.7 s | 3.1 s |
+| `shadow run`, 1 candidate | 765 ms | 690 ms | 1.8 s | 2.2 s |
+| `shadow run`, 5 candidates | 3.4 s | 3.1 s | 5.1 s | 5.8 s |
+| `shadow report` | 17 ms | 17 ms | 18 ms | 18 ms |
+| `start`, docker executor | 986 ms | 944 ms | not run | not run |
+
+A delayed `sweep` took 2.7 to 4.5 s on either binary, by how many stored items were due with the new
+ticket. The notes below are from `develop`.
 
 - **Where `start` goes** (about 0.8 s): `git checkout` of the whole repository 190 ms, `git add`,
   `commit`, `fetch`, `push` and `clone` together about 250 ms, and after the last log line, which
   includes removing the checkout, about 120 ms (traced once by hand). The fake's 18 requests take
   about 10 ms.
-- **At 100 ms per request** `start` makes 18 requests in series: about 2 s of its 2.8 s. Six of them
+- **At 100 ms per request** `start` makes 18 requests in series: about 2 s of its 2.6 to 2.8 s. Six of them
   read the same issue and three the same repository.
 - **The docker executor** adds `docker run`, about 215 ms. The first container of each series took
   2.4 to 3.5 s.
@@ -117,12 +140,15 @@ two items already in the store were due as well.
 ## The slow cases
 
 1. **Each step of an item reads every item in the store**, to count the lane's open proposals
-   (`laneFacts`). 100 due items take 1.9 s with 100 items in the store and 10 s with 5000. A sweep
-   and `handle` also read them all, which is most of their 0.5 s at 5000.
+   (`laneFacts`). 100 due items take 1.5 s with 100 items in the store and 12 s with 5000 on
+   `develop`. A sweep and `handle` also read them all, which is most of their 0.5 s at 5000.
+   [ynf #347](https://github.com/eyelock/ynf/issues/347).
 2. **A run writes and removes the whole repository.** Each step makes a full checkout, so the time
    follows the repository's size, and `shadow run` pays it for each candidate.
+   [ynf #348](https://github.com/eyelock/ynf/issues/348).
 3. **A sweep's API requests are serial, and some are repeated.** 100 open pull requests at 100 ms a
-   request take 77 s, longer than the minute between `serve`'s sweeps.
+   request take 78 s, longer than the minute between `serve`'s sweeps.
+   [ynf #349](https://github.com/eyelock/ynf/issues/349).
 
 ## Not measured
 

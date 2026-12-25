@@ -222,11 +222,11 @@ class World:
         git(None, "clone", "-q", "--bare", src, bare)
         return bare
 
-    def run(self, *argv, extra=None, check=True, glob=()):
+    def run(self, *argv, extra=None, check=True, glob=(), stdin=""):
         env = dict(self.env, **(extra or {}))
         start = time.perf_counter()
         p = subprocess.run([self.ynf, "--config", self.config, *glob, *argv], env=env, cwd=self.root,
-                           capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600)
+                           capture_output=True, text=True, input=stdin, timeout=600)
         ms = (time.perf_counter() - start) * 1000
         if check is not None and (p.returncode == 0) != check:
             sys.exit("ynf %s: exit %d\n%s%s" % (" ".join(argv), p.returncode, p.stdout, p.stderr))
@@ -487,6 +487,51 @@ def runs(ynf, args, items, out, spool=True, latency=0.0, executor="process"):
     w.close()
 
 
+def edit(ynf, args, out):
+    """The commands that show and change factory and lanes files. All are local and offline, so the
+    store's size does not matter. Each run starts from the same files."""
+    w = World(ynf, args)
+    head, lane = LANES.split("lanes:\n")
+    lane = lane.split("  off:")[0] % {"executor": "process", "image": "alpine:3.20"}
+    lanes = head + "lanes:\n" + "".join(lane.replace("fmt", "lane%d" % i) for i in range(args.lanes))
+    factory = os.path.join(w.root, ".agents", "factory")
+    w.run("factory", "init", ".", "--repo", "o/r", "--title", "perf")
+    lanes_file, factory_file = os.path.join(factory, "lanes.yaml"), os.path.join(factory, "factory.yaml")
+    with open(lanes_file, "w") as f:
+        f.write(lanes)
+    with open(factory_file) as f:
+        original = {lanes_file: lanes, factory_file: f.read()}
+    out["_files"] = dict(lanes=args.lanes, lanes_yaml_bytes=len(lanes))
+
+    def fresh(i):
+        for path, text in original.items():
+            with open(path, "w") as f:
+                f.write(text)
+        shutil.rmtree(os.path.join(w.root, "new"), ignore_errors=True)
+
+    def change(path, value):
+        return json.dumps([{"op": "set", "path": path, "value": value}])
+
+    l, fa = ["--file", lanes_file], ["--file", factory_file]
+    cases = [
+        ("factory show", ["factory", "show", *fa], ""),
+        ("factory edit", ["factory", "edit", *fa], change("/title", "changed")),
+        ("factory init", ["factory", "init", "new", "--repo", "o/r"], ""),
+        ("lanes show --file", ["lanes", "show", *l], ""),
+        ("lanes edit", ["lanes", "edit", *l], change("/lanes/lane0/enabled", False)),
+        ("lanes set", ["lanes", "set", "lane0", "enabled=false", *l], ""),
+        ("lanes unset", ["lanes", "unset", "lane0", "run.image", *l], ""),
+        ("lanes remove", ["lanes", "remove", "lane0", *l], ""),
+        ("lanes add", ["lanes", "add", "added", "--copy", "lane0", *l], ""),
+        ("lanes starters", ["lanes", "starters"], ""),
+    ]
+    for label, argv, stdin in cases:
+        out[label] = measure(w, argv, args.runs, before=fresh, stdin=stdin, check=None)
+        fresh(0)
+        out[label]["exit"] = w.run(*argv, stdin=stdin, check=None).returncode
+    w.close()
+
+
 def reposize(ynf, args, out):
     """A run clones, checks out, commits and removes the whole repository, so its size matters."""
     given = args.files
@@ -513,10 +558,11 @@ def main():
     ap.add_argument("--items", default="100,1000", help="store sizes (default 100,1000)")
     ap.add_argument("--files", type=int, default=2000, help="files in the repository (default 2000)")
     ap.add_argument("--commits", type=int, default=500, help="commits in the repository (default 500)")
+    ap.add_argument("--lanes", type=int, default=10, help="lanes in the file the edit part changes (default 10)")
     ap.add_argument("--with", dest="with_tools", default="", help="tools ynf may find, such as ynh,ynm,ynr")
     ap.add_argument("--docker", action="store_true", help="also time a run in the docker executor")
-    ap.add_argument("--only", default="startup,store,runs,reposize,latency,nospool",
-                    help="parts to run: startup,store,runs,reposize,latency,nospool")
+    ap.add_argument("--only", default="startup,edit,store,runs,reposize,latency,nospool",
+                    help="parts to run: startup,edit,store,runs,reposize,latency,nospool")
     ap.add_argument("--latency", type=float, default=0.1, help="the latency part's delay per API request, seconds")
     ap.add_argument("--out", help="write the results as JSON here too")
     args = ap.parse_args()
@@ -552,6 +598,8 @@ def main():
 
         if "startup" in only:
             part("start-up", startup)
+        if "edit" in only:
+            part("factory and lanes files", edit)
         for n in sizes:
             if "store" in only:
                 part("store of %d items" % n, store, n)
