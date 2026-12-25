@@ -263,14 +263,14 @@ func run(root, repo, factory, image string, outage bool, lanes []string, timeout
 	cfg := filepath.Join(tmp, "config.yaml")
 	// A short lease so the crash test's restart comes about half a minute after the kill.
 	// Memory is explicit: ynm in the sandbox's namespace when it is installed, and checked;
-	// otherwise off, and said so.
+	// otherwise off, and said why.
 	_, ynmErr := exec.LookPath("ynm")
 	memoryOn := ynmErr == nil && image == ""
 	mem := "memory: {provider: none}\n"
 	if memoryOn {
 		mem = "memory: {provider: ynm, namespace: \"" + memoryNamespace + "\"}\n"
 	} else {
-		fmt.Println("memory not checked: ynm is not installed")
+		fmt.Println("memory not checked: " + memoryOffReason(image))
 	}
 	var down *ynmOutage
 	if outage {
@@ -883,6 +883,15 @@ func listMemory(repo string, since time.Time) ([]memoryRecord, error) {
 		}
 	}
 	return mine, nil
+}
+
+// memoryOffReason says why a run leaves memory off. A factory image is the reason whether or not
+// ynm is on this machine: ynf runs inside the image, so installing ynm here would not change it.
+func memoryOffReason(image string) string {
+	if image != "" {
+		return "ynf runs in a factory image (-image)"
+	}
+	return "ynm is not installed"
 }
 
 // forgetMemory tombstones every memory in the sandbox's namespace, so the next run starts from
