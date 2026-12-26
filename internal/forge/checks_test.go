@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/eyelock/ynf/internal/facts"
@@ -25,6 +26,7 @@ type checksServer struct {
 	rules      []any          // the rules for the branch; nil: 403
 	runs       []any
 	statuses   []any
+	mu         sync.Mutex // guards hits: a pull request's reads arrive together
 	hits       map[string]int
 }
 
@@ -34,10 +36,12 @@ func (c *checksServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(code)
 		reply(map[string]any{"message": msg})
 	}
+	c.mu.Lock()
 	if c.hits == nil {
 		c.hits = map[string]int{}
 	}
 	c.hits[r.URL.Path]++
+	c.mu.Unlock()
 	// page serves one page of items, per_page at a time, with a Link to the next.
 	page := func(items []any, key string, extra map[string]any) {
 		per, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
@@ -330,5 +334,34 @@ func TestChecksAndStatusesPaginateToTheEnd(t *testing.T) {
 	}
 	if cs.hits["/repos/o/r/commits/abc/check-runs"] != 3 || cs.hits["/repos/o/r/commits/abc/status"] != 2 {
 		t.Fatalf("pages read: %v", cs.hits)
+	}
+}
+
+// TestRequiredChecksAreReadOnceUntilForgotten: every pull request on a branch asks the same, so a
+// known answer is kept.
+func TestRequiredChecksAreReadOnceUntilForgotten(t *testing.T) {
+	cs := &checksServer{unprotect: true, rules: []any{}}
+	srv := httptest.NewServer(cs)
+	t.Cleanup(srv.Close)
+	g, err := forge.NewGitHub("token", srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const rules = "/repos/o/r/rules/branches/main"
+	read := func() {
+		t.Helper()
+		if _, err := g.PullRequest(context.Background(), "o/r", 7); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read()
+	read()
+	if n := cs.hits[rules]; n != 1 {
+		t.Fatalf("read the rules %d times, want 1", n)
+	}
+	g.Forget()
+	read()
+	if n := cs.hits[rules]; n != 2 {
+		t.Fatalf("after Forget: read the rules %d times, want 2", n)
 	}
 }
