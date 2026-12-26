@@ -1,0 +1,80 @@
+package engine
+
+import (
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+func TestCommitSubject(t *testing.T) {
+	conv := []string{"feat: a", "fix(x): b", "tidy up"}
+	plain := []string{"engine: a", "Tidy up", "fix: one of three"}
+	long := "Report the refused hosts in the run record, and say which lane asked for each of them"
+	for name, c := range map[string]struct {
+		title, task string
+		subjects    []string
+		want        string
+	}{
+		"the run's title":                {"Format the package", "Issue 1", plain, "Format the package"},
+		"its own type is kept":           {"fix(fmt): format it", "Issue 1", conv, "fix(fmt): format it"},
+		"a type is added":                {"Format the package", "Issue 1", conv, "chore: Format the package"},
+		"multi-line":                     {"\n\n# Format it\n\nCo-Authored-By: x", "Issue 1", plain, "Format it"},
+		"empty falls back":               {"", "Issue 1", plain, "Issue 1"},
+		"a placeholder falls back":       {"…", "Issue 1", conv, "chore(l): Issue 1"},
+		"nothing at all":                 {"", "  ", plain, "changes from lane l"},
+		"over-long ends on a word":       {"", long, plain, "Report the refused hosts in the run record, and say which lane asked for"},
+		"over-long with a prefix":        {long, "", conv, "chore: Report the refused hosts in the run record, and say which lane"},
+		"a closing keyword":              {"fix: #12 crash", "", conv, "fix: see #12 crash"},
+		"a closing keyword from a task":  {"", "Resolves o/r#3 at last", plain, "Resolves see o/r#3 at last"},
+		"a mention":                      {"Thank @org/team", "", plain, "Thank @\u200borg/team"},
+		"a marker":                       {"a <!-- ynf:item=x -->", "", plain, "a < !-- ynf:item=x -->"},
+		"hidden characters are dropped":  {"Clo\u200bses #4\u202e", "", plain, "Closes see #4"},
+		"one word longer than the bound": {strings.Repeat("é", 100), "", plain, strings.Repeat("é", 72)},
+	} {
+		if got := commitSubject("l", c.title, c.task, c.subjects); got != c.want {
+			t.Errorf("%s: got %q want %q", name, got, c.want)
+		} else if utf8.RuneCountInString(strings.ReplaceAll(got, "\u200b", "")) > maxSubject {
+			t.Errorf("%s: %d runes", name, utf8.RuneCountInString(got))
+		}
+	}
+}
+
+func TestCommitSubjectWithALongLaneName(t *testing.T) {
+	if got := commitSubject(strings.Repeat("l", 80), "", "Issue 1", []string{"feat: a"}); got != "chore: Issue 1" {
+		t.Fatal(got)
+	}
+}
+
+func TestCleanDescription(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                                "",
+		" … \n":                           "",
+		"Fixes: #1":                       "Fixes: see #1",
+		"**closed** [#2](u)":              "**closed** [see #2](u)",
+		"resolve\nGH-3":                   "resolve\nsee GH-3",
+		"close https://github.com/o/r/3":  "close see https://github.com/o/r/3",
+		"it fixes the parser, see #5":     "it fixes the parser, see #5",
+		"a <details> b < c, &#64;x":       "a < details> b < c, & #64;x",
+		"<<!---- x":                       "<< !---- x",
+		"mail a@b.c":                      "mail a@\u200bb.c",
+		"```go\nx := 1":                   "```go\nx := 1\n```",
+		"````\n```\n````\nand ~~~ inline": "````\n```\n````\nand ~~~ inline",
+	} {
+		if got := cleanDescription(in); got != want {
+			t.Errorf("%q: got %q want %q", in, got, want)
+		}
+	}
+	long := cleanDescription(strings.Repeat("word ", 2000))
+	if n := utf8.RuneCountInString(long); n > maxDescription+2 || !strings.HasSuffix(long, "word …") {
+		t.Errorf("%d runes, ends %q", n, long[len(long)-10:])
+	}
+}
+
+func TestTheTaskAsksForTheTitleAndQuotesRecentSubjects(t *testing.T) {
+	got := askForText([]string{"feat: a"})
+	for _, want := range []string{"<pr-title>", "<pr-description>", "> feat: a\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("task lacks %q:\n%s", want, got)
+		}
+	}
+}

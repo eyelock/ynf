@@ -28,7 +28,7 @@ func TestARunRecordsHowItsPathsChanged(t *testing.T) {
 	if err := r.checkGate(policy.PR{}); err != nil {
 		t.Fatalf("no append-only paths: %v", err)
 	}
-	if b := prBody(item.Item{Ticket: tracker.Ref{Host: "github.com", Key: "o/r#1"}, Forge: "github.com", Repo: "o/r"}, policy.Lane{Name: "l"}, &r, []string{"a_test.go"}); !strings.Contains(b, "### Touches review paths\n\n- `a_test.go`\n") {
+	if b := prBody(item.Item{Ticket: tracker.Ref{Host: "github.com", Key: "o/r#1"}, Forge: "github.com", Repo: "o/r"}, policy.Lane{Name: "l"}, &r, "", []string{"a_test.go"}); !strings.Contains(b, "### Touches review paths\n\n- `a_test.go`\n") {
 		t.Fatal(b)
 	}
 }
