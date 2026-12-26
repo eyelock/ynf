@@ -55,6 +55,10 @@ type Result struct {
 	Detail  string `json:"detail,omitempty"`
 	Model   string `json:"model,omitempty"`   // backend/model, when the runner reports one
 	Session string `json:"session,omitempty"` // runner session id (ynh: session_id)
+	// Title and Description are what the run says its change is, for the pull request and the
+	// commit subject. They are the agent's text: untrusted until the engine has cleaned them.
+	Title       string `json:"-"`
+	Description string `json:"-"`
 	Usage
 }
 
@@ -142,6 +146,15 @@ func (c CommandRunner) Interpret(exit int, stdout []byte, hostRunDir string) Res
 		if b, err := os.ReadFile(filepath.Clean(p)); err == nil {
 			var r Result
 			if json.Unmarshal(b, &r) == nil && r.Outcome != "" {
+				// Read apart from the outcome: a title of the wrong type never costs the result.
+				var text struct {
+					Title       any `json:"title"`
+					Description any `json:"description"`
+				}
+				if json.Unmarshal(b, &text) == nil {
+					r.Title, _ = text.Title.(string)
+					r.Description, _ = text.Description.(string)
+				}
 				return r
 			}
 		}

@@ -43,6 +43,7 @@ type Git interface {
 	Head(ctx context.Context, wt string) (string, error)
 	RemoteSHA(ctx context.Context, mirror, branch string) (string, error)
 	PushFastForward(ctx context.Context, wt, repo, branch string) error
+	Subjects(ctx context.Context, dir, ref string, n int) ([]string, error)
 }
 
 // Engine runs steps.

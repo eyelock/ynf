@@ -93,7 +93,7 @@ gh pr view 13 -R <you>/ynf-sandbox --json title,isDraft,headRefName,body \
 Expected:
 
 ```text
-ynf(gofmt): internal/format is not gofmt-clean, started by hand
+internal/format is not gofmt-clean, started by hand
 draft: true, branch: ynf/issue-5
 
 Closes #5.
@@ -111,8 +111,9 @@ A human reviews and merges this; ynf never merges.
 <!-- ynf:item=item/github.com/<you>/ynf-sandbox/issues/5 -->
 ```
 
-It's a **draft**, on the branch `ynf/issue-5`. Its title names the lane, and its body links the
-issue, the item and the run. The last line is hidden on GitHub and names the item again. ynf finds
+It's a **draft**, on the branch `ynf/issue-5`. `gofmt` says nothing about what it changed, so its
+title is the issue's ([Pull request title and description](../../reference/lanes.md#pull-request-title-and-description)).
+Its body links the issue, the item and the run. The last line is hidden on GitHub and names the item again. ynf finds
 the pull request again by its branch: a second attempt at the same item pushes to `ynf/issue-5`
 and reuses the pull request rather than opening another. Now the commit:
 
