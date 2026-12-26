@@ -3,6 +3,7 @@
 What ynf's commands cost, measured on 2026-12-24 and 2026-12-25 with [`scripts/perf.py`](https://github.com/eyelock/ynf/blob/develop/scripts/perf.py),
 on the latest release, 0.6.0, and on `develop` at 0e4e982. The two do not differ beyond noise. The
 times are ynf's own, plus its git: the agent is a shell one-liner and GitHub is a local fake.
+[A ynh lane](#a-ynh-lane) was measured on 2026-12-26, with `develop` at 122b2b0.
 
 ## Run it again
 
@@ -11,6 +12,8 @@ make build
 python3 scripts/perf.py --ynf 0.7.0=/path/to/a/release/ynf --ynf develop=bin/ynf \
   --items 100,1000,5000 --runs 5 --docker
 python3 scripts/perf.py --ynf develop=bin/ynf --items 100 --only store,runs --with ynh,ynm,ynr
+python3 scripts/perf.py --ynf 0.7.0=/path/to/a/release/ynf --ynf develop=bin/ynf \
+  --items 100 --runs 9 --only ynh --with ynh
 ```
 
 The full run takes about half an hour. Everything is written in a new temporary folder, with its own
@@ -127,6 +130,30 @@ ticket. The notes below are from `develop`.
   own.
 - **A store of 5000 items** adds about 0.25 s to `start`.
 
+## A ynh lane
+
+The same `start`, on a lane run by ynh 0.19.3 with its harness in a folder, with 100 items in the
+store and no delay. The agent is a stand-in for the `claude` CLI that changes one file and ends its
+turn at once. It takes about 30 ms to start (it is a Python script). ynh converges only when a
+blocking sensor passes, so each harness has one, the command `true`. Times are medians of 9 warm
+runs, with a load average of 3 to 4.
+
+| Lane | 0.6.0 | develop |
+|---|---|---|
+| Command runner | 758 ms | 770 ms |
+| ynh, a harness with 1 sensor | 982 ms | 1061 ms |
+| ynh, the same with 4 hooks, each `true` | 998 ms | 1021 ms |
+
+The first run of each series took 783 to 1398 ms.
+
+- **What a ynh lane adds** is 0.22 to 0.29 s. `ynh agent run` took 0.30 to 0.35 s in one traced run
+  of each, which includes the stand-in and the sensor.
+- **Hooks** are run by the vendor's CLI, not by ynf or ynh. ynh writes each hook's command,
+  unchanged, into the plugin it gives the CLI, and ynf runs none of its own. The stand-in runs no
+  hooks, so what the real CLI takes to run one is not measured here: it is at least the time of the
+  hook's command, each time the hook fires. Having 4 hooks in the harness made no difference beyond
+  noise to the run.
+
 ## Repository size
 
 `start` to a draft pull request, by the number of files in the repository.
@@ -152,6 +179,7 @@ ticket. The notes below are from `develop`.
 
 ## Not measured
 
-A lane run by ynh, so its hooks and what ynf adds around them; a lane with an egress `allow` list, or
-one that builds an image; `serve` and its webhooks; the S3 store; an MCP tracker; the real GitHub
+A real vendor CLI, so its start, its model and its running of hooks; a ynh lane in docker, or with a
+pinned harness or one that includes others; a lane with an egress `allow` list, or one that builds an
+image; `serve` and its webhooks; the S3 store; an MCP tracker; the real GitHub
 and a remote git; Linux.
