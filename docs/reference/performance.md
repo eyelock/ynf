@@ -145,7 +145,7 @@ repository is separate and copies no files.
 
 | Checkout | How often | Why it is needed |
 |---|---|---|
-| A run | Once for each attempt, retries included | The agent and the sensors read and write the whole tree and its `.git`. A reused one would carry over what the last run left: edits, ignored files, tool caches and git config, which ynf's own commit and push would then read. A retry can also start from another commit, the branch already proposed. [ADR-007](https://github.com/eyelock/ynf/blob/develop/docs/adr/007-executor-and-containment.md) |
+| A run | Once for each attempt, retries included | The agent and the sensors read and write the whole tree and its `.git`. A reused one would carry over what the last run left: edits, ignored files, tool caches and git config, which ynf's own commit and push would then read. A retry can also start from another commit, the branch already proposed. [ADR-007](../adr/007-executor-and-containment.md) |
 | A `shadow run` candidate | Once for each candidate | Each starts from the commit before its own fix, and is a run like any other. |
 | The `shadow run` harness pin | At most once for each repository in a run | Where the harness is a folder in the repository, or ynf builds the agent image, it is taken from the default branch and used for every candidate. |
 

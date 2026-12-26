@@ -1,6 +1,6 @@
-// Package workspace is ynf's git: a mirror per repository, a checkout per step, and the commit and
-// push that only ynf (never the agent) performs (ADR-007). The token reaches git through
-// environment configuration, so it never appears in a process listing.
+// Package workspace is ynf's git: a mirror per repository, a checkout for each attempt at a run,
+// and the commit and push that only ynf (never the agent) performs (ADR-007). The token reaches git
+// through environment configuration, so it never appears in a process listing.
 package workspace
 
 import (
