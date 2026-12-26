@@ -158,7 +158,7 @@ leaves 100 in review and the rest done.
 
 1. **A sweep and `handle` read every item in the store**, for the lanes' numbers and to find the
    items an event touches. That is most of their 0.5 s at 5000 items. A single step no longer does:
-   see below.
+   see [a step, by stored items](#a-step-by-stored-items).
 2. **A run writes and removes the whole repository.** Each step makes a full checkout, so the time
    follows the repository's size, and `shadow run` pays it for each candidate.
    [ynf #348](https://github.com/eyelock/ynf/issues/348).
