@@ -378,6 +378,10 @@ func (g tracedGit) RemoteSHA(ctx context.Context, mirror, branch string) (string
 	return gitCall(g, ctx, "remote_sha", func(ctx context.Context) (string, error) { return g.Git.RemoteSHA(ctx, mirror, branch) })
 }
 
+func (g tracedGit) Subjects(ctx context.Context, dir, ref string, n int) ([]string, error) {
+	return gitCall(g, ctx, "subjects", func(ctx context.Context) ([]string, error) { return g.Git.Subjects(ctx, dir, ref, n) })
+}
+
 func (g tracedGit) PushFastForward(ctx context.Context, wt, repo, branch string) error {
 	_, err := gitCall(g, ctx, "push_fast_forward", func(ctx context.Context) (struct{}, error) {
 		return struct{}{}, g.Git.PushFastForward(ctx, wt, repo, branch)
