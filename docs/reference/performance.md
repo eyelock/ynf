@@ -193,9 +193,31 @@ what grows with the repository is writing its files. Nothing here was changed fo
    own, so the time follows the repository's size, and `shadow run` pays it for each candidate.
    Isolation needs each one: see [checkouts](#checkouts).
    [ynf #348](https://github.com/eyelock/ynf/issues/348).
-3. **A sweep's API requests are serial, and some are repeated.** 100 open pull requests at 100 ms a
-   request take 78 s, longer than the minute between `serve`'s sweeps.
+3. **A sweep's API requests were serial, and some were repeated.** Since fixed: see
+   [API requests](#api-requests).
    [ynf #349](https://github.com/eyelock/ynf/issues/349).
+
+## API requests
+
+The tables above are from before [ynf #349](https://github.com/eyelock/ynf/issues/349). Since then:
+
+- A command reads the repository's default branch and each branch's required checks once. `serve`
+  reads them again at each sweep, with the lanes.
+- A step, and `start` with its first step, reads the ticket once. It reads it again only after ynf
+  writes its labels, and after a run, which can take long enough for the ticket to change.
+- A pull request's check runs, commit statuses, reviews and required checks are asked for
+  together, after the pull request itself.
+
+Measured on 2026-12-26 with `scripts/perf.py`, on `develop` at 122b2b0 and with the change, at 100 ms
+for each request. One run each, load average 2 to 24.
+
+| Sweep, items due | 100 items in the store | 1000 | 5000 |
+|---|---|---|---|
+| 10, before / after | 8.7 / 4.7 s | 9.4 / 5.1 s | 10 / 5.9 s |
+| 100, before / after | 76 / 37 s | 83 / 40 s | 89 / 46 s |
+
+A due item with an open pull request costs 5 requests, down from 7. `start` makes 12 requests,
+down from 18, and takes 2.1 s, down from 2.7 s.
 
 ## Not measured
 

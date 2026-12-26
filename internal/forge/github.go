@@ -24,6 +24,9 @@ type GitHub struct {
 	// logger when nil.
 	Log    *slog.Logger
 	warned sync.Map // repositories already warned about
+	// required keeps what RequiredChecks read, by repository and branch, until Forget: every pull
+	// request against a branch asks for the same answer.
+	required sync.Map
 }
 
 // NewGitHub returns a GitHub forge authenticated with token. baseURL is for tests; "" is api.github.com.
@@ -141,7 +144,30 @@ func (g *GitHub) PullRequest(ctx context.Context, repo string, number int) (*fac
 		Fork:    pr.GetHead().GetRepo().GetFullName() != pr.GetBase().GetRepo().GetFullName(),
 		HeadSHA: pr.GetHead().GetSHA(), HeadRef: pr.GetHead().GetRef(),
 	}
-	req := g.RequiredChecks(ctx, repo, pr.GetBase().GetRef())
+	var (
+		req                             Required
+		runs                            []*github.CheckRun
+		statuses                        []*github.RepoStatus
+		reviews                         []*github.PullRequestReview
+		runsErr, statusesErr, reviewErr error
+		wg                              sync.WaitGroup
+	)
+	// None of these depends on another, so they are asked together.
+	wg.Go(func() { req = g.RequiredChecks(ctx, repo, pr.GetBase().GetRef()) })
+	wg.Go(func() { runs, runsErr = g.checkRuns(ctx, o, r, p.HeadSHA) })
+	wg.Go(func() { statuses, statusesErr = g.statuses(ctx, o, r, p.HeadSHA) })
+	wg.Go(func() {
+		reviews, _, reviewErr = g.c.PullRequests.ListReviews(ctx, o, r, number, &github.ListOptions{PerPage: 100})
+	})
+	wg.Wait()
+	switch {
+	case runsErr != nil:
+		return nil, fmt.Errorf("check runs: %w", runsErr)
+	case statusesErr != nil:
+		return nil, fmt.Errorf("statuses: %w", statusesErr)
+	case reviewErr != nil:
+		return nil, fmt.Errorf("reviews: %w", reviewErr)
+	}
 	if !req.Known {
 		p.RequiredUnknown = true
 		g.warnUnknown(repo, pr.GetBase().GetRef(), req.Detail)
@@ -158,43 +184,21 @@ func (g *GitHub) PullRequest(ctx context.Context, repo string, number int) (*fac
 		}
 	}
 
-	runOpt := &github.ListCheckRunsOptions{ListOptions: github.ListOptions{PerPage: 100}}
-	for {
-		runs, resp, err := g.c.Checks.ListCheckRunsForRef(ctx, o, r, p.HeadSHA, runOpt)
-		if err != nil {
-			return nil, fmt.Errorf("check runs: %w", err)
-		}
-		for _, cr := range runs.CheckRuns {
-			c := facts.Check{Name: cr.GetName(), Status: cr.GetStatus(), Conclusion: cr.GetConclusion(), App: cr.GetApp().GetSlug(), AppID: cr.GetApp().GetID()}
-			mark(&c, true)
-			p.Checks = append(p.Checks, c)
-		}
-		if resp.NextPage == 0 {
-			break
-		}
-		runOpt.Page = resp.NextPage
+	for _, cr := range runs {
+		c := facts.Check{Name: cr.GetName(), Status: cr.GetStatus(), Conclusion: cr.GetConclusion(), App: cr.GetApp().GetSlug(), AppID: cr.GetApp().GetID()}
+		mark(&c, true)
+		p.Checks = append(p.Checks, c)
 	}
-	stOpt := &github.ListOptions{PerPage: 100}
-	for {
-		st, resp, err := g.c.Repositories.GetCombinedStatus(ctx, o, r, p.HeadSHA, stOpt)
-		if err != nil {
-			return nil, fmt.Errorf("statuses: %w", err)
+	for _, s := range statuses {
+		c := facts.Check{Name: s.GetContext(), Status: "completed", Conclusion: s.GetState()}
+		switch s.GetState() {
+		case "pending":
+			c.Status, c.Conclusion = "in_progress", ""
+		case "error":
+			c.Conclusion = "failure"
 		}
-		for _, s := range st.Statuses {
-			c := facts.Check{Name: s.GetContext(), Status: "completed", Conclusion: s.GetState()}
-			switch s.GetState() {
-			case "pending":
-				c.Status, c.Conclusion = "in_progress", ""
-			case "error":
-				c.Conclusion = "failure"
-			}
-			mark(&c, false)
-			p.Checks = append(p.Checks, c)
-		}
-		if resp.NextPage == 0 {
-			break
-		}
-		stOpt.Page = resp.NextPage
+		mark(&c, false)
+		p.Checks = append(p.Checks, c)
 	}
 	for i, rq := range req.Checks {
 		if !met[i] {
@@ -205,10 +209,6 @@ func (g *GitHub) PullRequest(ctx context.Context, repo string, number int) (*fac
 		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.App, b.App), cmp.Compare(a.AppID, b.AppID))
 	})
 
-	reviews, _, err := g.c.PullRequests.ListReviews(ctx, o, r, number, &github.ListOptions{PerPage: 100})
-	if err != nil {
-		return nil, fmt.Errorf("reviews: %w", err)
-	}
 	latest := map[string]string{}
 	for _, rv := range reviews {
 		if s := rv.GetState(); s == "APPROVED" || s == "CHANGES_REQUESTED" || s == "DISMISSED" {
@@ -220,6 +220,38 @@ func (g *GitHub) PullRequest(ctx context.Context, repo string, number int) (*fac
 		p.Approved = p.Approved || s == "APPROVED"
 	}
 	return p, nil
+}
+
+func (g *GitHub) checkRuns(ctx context.Context, o, r, sha string) ([]*github.CheckRun, error) {
+	var out []*github.CheckRun
+	opt := &github.ListCheckRunsOptions{ListOptions: github.ListOptions{PerPage: 100}}
+	for {
+		res, resp, err := g.c.Checks.ListCheckRunsForRef(ctx, o, r, sha, opt)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, res.CheckRuns...)
+		if resp.NextPage == 0 {
+			return out, nil
+		}
+		opt.Page = resp.NextPage
+	}
+}
+
+func (g *GitHub) statuses(ctx context.Context, o, r, sha string) ([]*github.RepoStatus, error) {
+	var out []*github.RepoStatus
+	opt := &github.ListOptions{PerPage: 100}
+	for {
+		res, resp, err := g.c.Repositories.GetCombinedStatus(ctx, o, r, sha, opt)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, res.Statuses...)
+		if resp.NextPage == 0 {
+			return out, nil
+		}
+		opt.Page = resp.NextPage
+	}
 }
 
 // RequiredCheck is a check a branch requires: its name, and the GitHub App it must come from, or 0
@@ -242,8 +274,24 @@ type Required struct {
 
 // RequiredChecks reads the checks branch requires: the union of classic branch protection and the
 // rulesets that apply to it. An unprotected branch is known to require none. Only when both
-// sources fail to be read is the answer unknown.
+// sources fail to be read is the answer unknown. A known answer is kept until Forget; an unknown one
+// is asked again.
 func (g *GitHub) RequiredChecks(ctx context.Context, repo, branch string) Required {
+	key := repo + "@" + branch
+	if v, ok := g.required.Load(key); ok {
+		return v.(Required)
+	}
+	out := g.readRequired(ctx, repo, branch)
+	if out.Known {
+		g.required.Store(key, out)
+	}
+	return out
+}
+
+// Forget drops what the provider cached, so it is read again.
+func (g *GitHub) Forget() { g.required.Clear() }
+
+func (g *GitHub) readRequired(ctx context.Context, repo, branch string) Required {
 	o, r := split(repo)
 	var out Required
 	seen := map[RequiredCheck]bool{}

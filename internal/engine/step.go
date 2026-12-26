@@ -175,6 +175,7 @@ func (e *Engine) Handle(ctx context.Context, key string, ev event.Event) (err er
 		return nil
 	}
 	defer e.inFlight.Delete(key)
+	ctx = withTicketReads(ctx)
 	stepID := e.NewID()
 	itemKey := attribute.String(telemetry.AttrItemKey, key)
 	var links []trace.Link
@@ -436,7 +437,7 @@ func (s *step) probe(it item.Item) (facts.Facts, error) {
 	if err != nil {
 		return f, err
 	}
-	t, text, err := tr.Get(s.ctx, it.Ticket.Key)
+	t, text, err := readTicket(s.ctx, tr, it.Ticket)
 	switch {
 	case errors.Is(err, tracker.ErrNotFound):
 		t = facts.Ticket{Key: it.Ticket.Key, Number: it.Number, State: "closed"}
@@ -505,6 +506,7 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 	viaPath := false                // the harness folder was passed to ynh by path, with no install
 	folderDir := ""                 // the harness folder a run used, whether by path or installed
 	finished := func(rec RunRecord) event.Event {
+		forgetTicket(s.ctx, it.Ticket) // the run took time, so the ticket may have changed
 		rec.RunID = runID
 		if installed != nil {
 			// What ynh installed, for a run that did not get as far as reporting its own.
@@ -740,7 +742,7 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 	_, cr := ex.Paths(job)
 	labels := s.labels
 	if tr, err := e.tracker(it.Ticket); err == nil && !s.labelsSet {
-		if t, _, err := tr.Get(s.ctx, it.Ticket.Key); err == nil {
+		if t, _, err := readTicket(s.ctx, tr, it.Ticket); err == nil {
 			labels = t.Labels
 		}
 	}
@@ -1371,6 +1373,7 @@ func (s *step) label(it item.Item, lane policy.Lane) {
 	tr, err := s.e.tracker(it.Ticket)
 	if err == nil {
 		err = tr.Label(s.ctx, it.Ticket.Key, c.Add, c.Remove)
+		forgetTicket(s.ctx, it.Ticket) // its labels changed
 	}
 	s.e.log().Info("action", "item", it.Key, "action", decide.Label, "ok", err == nil, "add", strings.Join(c.Add, ","), "remove", strings.Join(c.Remove, ","))
 	s.recordAction(it.Key, ActionRecord{Action: decide.Label, OK: err == nil, Detail: errString(err)})

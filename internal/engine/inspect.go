@@ -49,7 +49,7 @@ func (e *Engine) Connections(ctx context.Context) ([]Connection, error) {
 			if h, name := e.splitRepo(r); h == host {
 				fg, _, err := e.forgeFor(r)
 				if err == nil {
-					_, err = fg.DefaultBranch(ctx, name)
+					_, err = e.defaultBranch(ctx, fg, r, name)
 				}
 				if err != nil {
 					return false, fmt.Sprintf("%s: %v", r, err)
@@ -243,7 +243,7 @@ func (e *Engine) RequiredChecks(ctx context.Context) ([]RequiredReport, error) {
 		if !ok {
 			continue
 		}
-		branch, err := fg.DefaultBranch(ctx, name)
+		branch, err := e.defaultBranch(ctx, fg, r, name)
 		if err != nil {
 			out = append(out, RequiredReport{Repo: r, Detail: err.Error()})
 			continue

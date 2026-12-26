@@ -53,6 +53,7 @@ func refuse(format string, args ...any) error {
 // or picks up the existing one, and steps it until it waits on something outside ynf; with
 // Detach it only schedules it.
 func (e *Engine) Start(ctx context.Context, req StartRequest) (item.Item, error) {
+	ctx = withTicketReads(ctx) // shared with the first step
 	if (req.Prompt == "") == (req.Ref == tracker.Ref{}) {
 		return item.Item{}, refuse("start needs a ticket reference or a prompt, not both")
 	}
@@ -96,7 +97,7 @@ func (e *Engine) Start(ctx context.Context, req StartRequest) (item.Item, error)
 	if err != nil {
 		return item.Item{}, refuse("%v", err)
 	}
-	if _, err := fg.DefaultBranch(ctx, name); err != nil {
+	if _, err := e.defaultBranch(ctx, fg, repo, name); err != nil {
 		return item.Item{}, refuse("%s/%s cannot be reached: %v", host, name, err)
 	}
 
@@ -113,7 +114,7 @@ func (e *Engine) Start(ctx context.Context, req StartRequest) (item.Item, error)
 		if err != nil {
 			return item.Item{}, refuse("%v", err)
 		}
-		if ticket, _, err = tr.Get(ctx, ref.Key); err != nil {
+		if ticket, _, err = readTicket(ctx, tr, ref); err != nil {
 			return item.Item{}, refuse("%s cannot be read: %v", ref, err)
 		}
 	}
