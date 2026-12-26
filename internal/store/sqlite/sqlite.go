@@ -108,7 +108,9 @@ func (s *Store) Delete(ctx context.Context, key, ifVersion string) error {
 
 // Keys implements store.Store.
 func (s *Store) Keys(ctx context.Context, prefix string) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT key FROM docs WHERE substr(key, 1, ?) = ? ORDER BY key`, len(prefix), prefix)
+	// A range, so the primary key's index is used: substr on the key would read every document. No
+	// key in UTF-8 holds the byte 0xff, so it ends the range.
+	rows, err := s.db.QueryContext(ctx, `SELECT key FROM docs WHERE key >= ? AND key < ? ORDER BY key`, prefix, prefix+"\xff")
 	if err != nil {
 		return nil, err
 	}
