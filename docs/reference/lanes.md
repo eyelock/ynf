@@ -265,10 +265,12 @@ title:
 - `<` before a letter, `!`, `/` or `?` gets a space after it, so no HTML tag or comment, ynf's
   `<!-- ynf:... -->` markers included, can be written; `&` before a character reference gets one too
 - `see` is put between a closing keyword (`closes`, `fixes`, `resolves` and their forms) and the
-  issue number, URL or link after it, so only ynf's `Closes` line closes an issue
+  issue number or URL after it, or the text of a link after it that may point at an issue, so only
+  ynf's `Closes` line closes an issue
 - a zero-width space is put after `@`, so no user or team is mentioned
-- a code fence indented by up to three spaces loses the indentation, so no such block sits inside a list
-  item, and a code block left open is closed
+- a closed code block that starts on a list item's line is left as written. Every other code fence
+  indented by up to three spaces loses the indentation, so no such block sits inside a list item,
+  and a code block left open is closed
 
 ## What `resume_with` does
 

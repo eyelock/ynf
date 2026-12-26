@@ -16,6 +16,9 @@ const (
 	recentSubjects = 20   // commits read to learn the repository's convention
 )
 
+// sep is what may stand between a closing word and what it closes.
+const sep = `(?:[\s\pZ]|[:*_~\[\]()<>|"'\\\x60-])`
+
 var (
 	// conventionalRe is a Conventional Commits subject.
 	conventionalRe = regexp.MustCompile(`^(?i:feat|fix|chore|docs|style|refactor|perf|test|build|ci|revert)(\([^)]*\))?!?: `)
@@ -24,9 +27,16 @@ var (
 	htmlRe   = regexp.MustCompile(`<([A-Za-z!/?])`)
 	entityRe = regexp.MustCompile(`&([#A-Za-z])`)
 	// closingRe is a word GitHub closes an issue on, then only punctuation and space, then what
-	// may name an issue: a reference, a URL, or a link, whose target can be one however it reads.
-	closingRe = regexp.MustCompile(`(?i)(^|[^\pL\pN])(close[sd]?|fix(?:es|ed)?|resolve[sd]?)((?:[\s\pZ]|[:*_~\[\]()<>|"'\\\x60-])*)((?:[\w.-]+/[\w.-]+)?#\d|GH-\d|https?://|www\.|(?:[^\[\]]|\[[^\[\]]*\])*\][(\[])`)
+	// may name an issue: a reference or a URL (groups 3 and 4), or a link that opens after the
+	// word and whose target may be an issue (groups 5 and 6). A link's target can be an issue
+	// however its text reads; a word inside a link's text closes nothing through that link.
+	closingRe = regexp.MustCompile(`(?i)(^|[^\pL\pN])(close[sd]?|fix(?:es|ed)?|resolve[sd]?)(?:` +
+		`(` + sep + `*)((?:[\w.-]+/[\w.-]+)?#\d|GH-\d|https?://|www\.)|` +
+		`(` + sep + `*\[` + sep + `*)((?:[^\[\]]|\[[^\[\]]*\])*\]` +
+		`(?:\[|\(\s*<?[^\s)>]*(?:issues|pull|#\d|GH-\d|[%\\]))))`)
 	mentionRe = regexp.MustCompile(`@([\pL\pN_])`)
+	// itemRe is the start of a list item, up to its content; group 1 is a numbered item's number.
+	itemRe = regexp.MustCompile(`^ {0,3}(?:[-+*]|(\d{1,9})[.)]) {1,4}`)
 )
 
 // subjects are the recent commit subjects of the commit the run started from. A repository ynf
@@ -90,11 +100,11 @@ func neutralize(s string) string {
 	s = entityRe.ReplaceAllString(s, "& $1")
 	s = closingRe.ReplaceAllStringFunc(s, func(found string) string {
 		m := closingRe.FindStringSubmatch(found)
-		space := m[3]
+		space, target := m[3]+m[5], m[4]+m[6] // one pair of the two is empty
 		if space == "" || strings.HasSuffix(space, ":") {
 			space += " "
 		}
-		return m[1] + m[2] + space + "see " + m[4]
+		return m[1] + m[2] + space + "see " + target
 	})
 	return mentionRe.ReplaceAllString(s, "@\u200b$1") // a zero-width space: it reads the same
 }
@@ -165,27 +175,42 @@ func cleanDescription(s string) string {
 }
 
 // closeFence ends a code block the text leaves open, which would otherwise take in all that ynf
-// writes below it. It first takes the indentation off every fence, so that none is inside a list
-// item: such a block ends with the item, and a closer written after it would open a new one.
+// writes below it. A well-formed block opened on a list item's line stays as written. Every other
+// fence first loses its indentation, so that none is inside a list item: such a block ends with
+// the item, and a closer written after it would open a new one.
 func closeFence(s string) string {
-	open := ""
+	open, inList, blank := "", false, true
 	lines := strings.Split(s, "\n")
-	for i, l := range lines {
+	for i := 0; i < len(lines); i++ {
+		l := lines[i]
 		t := strings.TrimLeft(l, " ")
-		if len(l)-len(t) > 3 || !strings.HasPrefix(t, "```") && !strings.HasPrefix(t, "~~~") {
+		if open == "" {
+			// A numbered item other than 1 cannot interrupt a paragraph: there it is only text,
+			// and the indented fence below it is a real one. So one is taken for an item only
+			// at the start, after a blank line or straight after another item or its block.
+			m := itemRe.FindStringSubmatch(l)
+			item := m != nil && (inList || blank || m[1] == "" || m[1] == "1")
+			if item {
+				if end := itemFenceEnd(lines, i, len(m[0])); end > i {
+					i, inList, blank = end, true, false
+					continue
+				}
+			}
+			inList = item || inList && strings.TrimSpace(l) == ""
+			blank = strings.TrimSpace(l) == ""
+		}
+		mark, info := fence(t)
+		if len(l)-len(t) > 3 || mark == "" {
 			continue
 		}
 		lines[i] = t
-		mark := t[:len(t)-len(strings.TrimLeft(t, t[:1]))]
-		info := t[len(mark):]
 		switch {
 		case open == "":
-			// Backticks after backticks are inline code, not a fence.
-			if mark[0] != '`' || !strings.Contains(info, "`") {
+			if opens(mark, info) {
 				open = mark
 			}
-		case strings.HasPrefix(mark, open) && strings.Trim(info, " \t") == "":
-			open = ""
+		case closes(open, mark, info):
+			open, blank = "", false
 		}
 	}
 	s = strings.Join(lines, "\n")
@@ -193,4 +218,41 @@ func closeFence(s string) string {
 		s += "\n" + open
 	}
 	return s
+}
+
+// itemFenceEnd is the line closing a code block opened on the list item line i, whose content
+// starts at column indent; 0 if line i opens none, or the item ends before the block is closed.
+func itemFenceEnd(lines []string, i, indent int) int {
+	open, info := fence(lines[i][indent:])
+	if open == "" || !opens(open, info) {
+		return 0
+	}
+	for j := i + 1; j < len(lines); j++ {
+		t := strings.TrimLeft(lines[j], " ")
+		n := len(lines[j]) - len(t)
+		if strings.TrimSpace(t) != "" && n < indent {
+			return 0
+		}
+		if mark, info := fence(t); n <= indent+3 && mark != "" && closes(open, mark, info) {
+			return j
+		}
+	}
+	return 0
+}
+
+// fence splits a line that starts with a code fence into the fence and what follows it.
+func fence(t string) (mark, info string) {
+	if !strings.HasPrefix(t, "```") && !strings.HasPrefix(t, "~~~") {
+		return "", ""
+	}
+	info = strings.TrimLeft(t, t[:1])
+	return t[:len(t)-len(info)], info
+}
+
+// opens reports whether a fence opens a block: backticks after backticks are inline code.
+func opens(mark, info string) bool { return mark[0] != '`' || !strings.Contains(info, "`") }
+
+// closes reports whether a fence closes the block opened by open.
+func closes(open, mark, info string) bool {
+	return strings.HasPrefix(mark, open) && strings.Trim(info, " \t") == ""
 }

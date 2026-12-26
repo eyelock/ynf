@@ -66,6 +66,16 @@ func TestCleanDescription(t *testing.T) {
 		"fixes [this](https://x/o/r/issues/3)": "fixes [see this](https://x/o/r/issues/3)",
 		"Closes: [the [old] bug][1]":           "Closes: [see the [old] bug][1]",
 		"fix the [docs](u)":                    "fix the [docs](u)",
+		"[fix typo in docs](u)":                "[fix typo in docs](u)",
+		"[how to resolve conflicts](u)":        "[how to resolve conflicts](u)",
+		"[parser fix](u)":                      "[parser fix](u)",
+		"fixes [the docs](https://x/guide)":    "fixes [the docs](https://x/guide)",
+		"[fix a, closes #1](u)":                "[fix a, closes see #1](u)",
+		"- ```bash\n  ls\n  ```\n\ntext":       "- ```bash\n  ls\n  ```\n\ntext",
+		"1. a\n2. ~~~\n\n   x\n   ~~~\ntext":   "1. a\n2. ~~~\n\n   x\n   ~~~\ntext",
+		"10. ```\n    x\n    ```\ntext":        "10. ```\n    x\n    ```\ntext",
+		"- ```\n  x\n\ntext":                   "- ```\n  x\n\ntext",
+		"text\n2. ```\n   ```\nmore":           "text\n2. ```\n```\nmore\n```",
 	} {
 		if got := cleanDescription(in); got != want {
 			t.Errorf("%q: got %q want %q", in, got, want)
