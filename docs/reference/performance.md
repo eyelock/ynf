@@ -137,14 +137,34 @@ ticket. The notes below are from `develop`.
 | 2000 | 711 ms | 711 ms | 195 ms |
 | 10,000 | 1.9 s | 2.1 s | 950 ms |
 
+## Checkouts
+
+A step checks the repository out only when it runs the lane. A step that only watches, such as one
+that reads a pull request's checks or reviews, makes no checkout. The fetch into ynf's mirror of the
+repository is separate and copies no files.
+
+| Checkout | How often | Why it is needed |
+|---|---|---|
+| A run | Once for each attempt, retries included | The agent and the sensors read and write the whole tree and its `.git`. A reused one would carry over what the last run left: edits, ignored files, tool caches and git config, which ynf's own commit and push would then read. A retry can also start from another commit, the branch already proposed. [ADR-007](https://github.com/eyelock/ynf/blob/develop/docs/adr/007-executor-and-containment.md) |
+| A `shadow run` candidate | Once for each candidate | Each starts from the commit before its own fix, and is a run like any other. |
+| The `shadow run` harness pin | At most once for each repository in a run | Where the harness is a folder in the repository, or ynf builds the agent image, it is taken from the default branch and used for every candidate. |
+
+A checkout is a local clone of the mirror, which hardlinks git's objects on the same filesystem, so
+what grows with the repository is writing its files. Nothing here was changed for
+[ynf #348](https://github.com/eyelock/ynf/issues/348): the times before and after it are those in
+[repository size](#repository-size). Run again on 2026-12-26, on `develop` at 122b2b0, `start` took
+389 ms at 200 files, 805 ms at 2000 and 2.7 s at 10,000, with a load average of 4 to 22, and one
+`git checkout` each time.
+
 ## The slow cases
 
 1. **Each step of an item reads every item in the store**, to count the lane's open proposals
    (`laneFacts`). 100 due items take 1.5 s with 100 items in the store and 12 s with 5000 on
    `develop`. A sweep and `handle` also read them all, which is most of their 0.5 s at 5000.
    [ynf #347](https://github.com/eyelock/ynf/issues/347).
-2. **A run writes and removes the whole repository.** Each step makes a full checkout, so the time
-   follows the repository's size, and `shadow run` pays it for each candidate.
+2. **A run writes and removes the whole repository.** Each attempt at a run has a checkout of its
+   own, so the time follows the repository's size, and `shadow run` pays it for each candidate.
+   Isolation needs each one: see [checkouts](#checkouts).
    [ynf #348](https://github.com/eyelock/ynf/issues/348).
 3. **A sweep's API requests are serial, and some are repeated.** 100 open pull requests at 100 ms a
    request take 78 s, longer than the minute between `serve`'s sweeps.
