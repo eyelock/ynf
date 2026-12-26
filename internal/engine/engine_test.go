@@ -470,6 +470,43 @@ func TestOriginateEndToEnd(t *testing.T) {
 	}
 }
 
+// countingGit counts the checkouts the engine makes.
+type countingGit struct {
+	engine.Git
+	checkouts atomic.Int64
+}
+
+func (g *countingGit) Checkout(ctx context.Context, mirror, ref, dir string) (string, error) {
+	g.checkouts.Add(1)
+	return g.Git.Checkout(ctx, mirror, ref, dir)
+}
+
+// Only a run needs the repository's files: the steps that watch its pull request check nothing out.
+func TestOnlyARunChecksOut(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	g := &countingGit{Git: h.e.Git}
+	h.e.Git = g
+	h.f.labels[1] = []string{"ynf:fmt", "pkg:internal/format"}
+	if err := h.e.Sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := g.checkouts.Load(); n != 1 {
+		t.Fatalf("%d checkouts for one run", n)
+	}
+	h.f.setChecks(101, "success")
+	h.advance(time.Minute)
+	if n, err := h.e.RunDue(ctx); n != 1 || err != nil {
+		t.Fatalf("%d stepped: %v", n, err)
+	}
+	if s := h.item(t, 1).State; s != item.InReview {
+		t.Fatalf("green CI: %s", s)
+	}
+	if n := g.checkouts.Load(); n != 1 {
+		t.Fatalf("%d checkouts after a step with no run", n)
+	}
+}
+
 func TestReplayUnderAnotherPolicy(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
