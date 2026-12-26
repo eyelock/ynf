@@ -134,6 +134,7 @@ type Engine struct {
 
 	mu       sync.Mutex
 	policies map[string]*RepoPolicy
+	branches map[string]string // default branches, kept as long as policies
 	// emptySaid holds the lanes whose empty search was already reported, so a serve says it once
 	// until the search finds something again.
 	emptySaid map[string]bool
@@ -194,10 +195,21 @@ func (e *Engine) log() *slog.Logger {
 	return e.Log
 }
 
-// ResetPolicies forgets cached policy, so the next step reads each repository's lanes afresh.
+// ResetPolicies forgets cached policy, default branches and what the forges cache, such as required
+// checks, so the next step reads them afresh.
 func (e *Engine) ResetPolicies() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	forges := []forge.Forge{e.Forge}
+	for _, inst := range e.Forges {
+		forges = append(forges, inst.Forge)
+	}
+	for _, fg := range forges {
+		if f, ok := fg.(interface{ Forget() }); ok {
+			f.Forget()
+		}
+	}
+	e.branches = nil
 	e.policies = nil
 	e.factory = nil
 }
@@ -240,7 +252,7 @@ func (e *Engine) Factory(ctx context.Context) (*FactoryPolicy, error) {
 		if err != nil {
 			return nil, err
 		}
-		base, err := fg.DefaultBranch(ctx, name)
+		base, err := e.defaultBranch(ctx, fg, e.ConfigRepo, name)
 		if err != nil {
 			return nil, fmt.Errorf("the configuration repository %s: %w", e.ConfigRepo, err)
 		}
@@ -286,7 +298,7 @@ func (e *Engine) readFactoryFolder(ctx context.Context, repo, ref, under string,
 			return "", nil, "", nil, fmt.Errorf("the ref %s: %w", ref, err)
 		}
 	} else {
-		base, err := fg.DefaultBranch(ctx, name)
+		base, err := e.defaultBranch(ctx, fg, repo, name)
 		if err != nil {
 			return "", nil, "", nil, err
 		}
@@ -355,7 +367,7 @@ func (e *Engine) Policy(ctx context.Context, repo string) (*RepoPolicy, error) {
 		e.log().Warn("shadowed factory folder", "repo", repo, "used", dir, "shadowed", s)
 	}
 	fg, name, _ := e.forgeFor(repo)
-	base, _ := fg.DefaultBranch(ctx, name)
+	base, _ := e.defaultBranch(ctx, fg, repo, name)
 	rp := &RepoPolicy{Repo: repo, Base: base, SHA: sha, Dir: dir, Shadowed: shadowed, File: f, Config: fp, Own: own}
 	e.mu.Lock()
 	if e.policies == nil {

@@ -158,6 +158,8 @@ type fakeForge struct {
 	nextPR       int
 	files        map[string][]byte // repo:path, overriding lanes
 	fixes        map[int]forge.Fix // issue -> the merged pull request that closed it (shadow mode)
+	ticketReads  int
+	branchReads  int
 }
 
 func newForge() *fakeForge {
@@ -181,6 +183,7 @@ func (f *fakeForge) Search(_ context.Context, q string) ([]forge.Hit, error) {
 func (f *fakeForge) Ticket(_ context.Context, _ string, n int) (facts.Ticket, forge.Text, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.ticketReads++
 	ls, ok := f.labels[n]
 	if !ok {
 		return facts.Ticket{}, forge.Text{}, forge.ErrNotFound
@@ -247,7 +250,12 @@ func (f *fakeForge) SetLabels(_ context.Context, _ string, n int, add, remove []
 	return nil
 }
 
-func (f *fakeForge) DefaultBranch(context.Context, string) (string, error) { return "main", nil }
+func (f *fakeForge) DefaultBranch(context.Context, string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.branchReads++
+	return "main", nil
+}
 
 func (f *fakeForge) Head(context.Context, string, string) (string, error) { return "c0ffee", nil }
 
@@ -1875,6 +1883,24 @@ func TestStartTakesOnOneItem(t *testing.T) {
 	var refused *engine.RefusedError
 	if _, err := h.e.Start(ctx, engine.StartRequest{Ref: tracker.Ref{Host: "github.com", Key: "o/r#1"}, Lane: "noop"}); !errors.As(err, &refused) || !strings.Contains(err.Error(), "already in lane agent") {
 		t.Fatalf("another lane: %v", err)
+	}
+}
+
+// TestStartReadsTheTicketAndRepositoryOnce: the ticket is read again only after ynf changes its
+// labels and after the run, which takes time enough for it to change, and the repository once.
+func TestStartReadsTheTicketAndRepositoryOnce(t *testing.T) {
+	h := newHarness(t)
+	h.f.labels[1] = []string{"ynf:agent"}
+	it, err := h.e.Start(context.Background(), engine.StartRequest{Ref: tracker.Ref{Host: "github.com", Key: "o/r#1"}, Lane: "agent"})
+	if err != nil || it.State != item.Proposed {
+		t.Fatalf("%s %v", it.State, err)
+	}
+	if h.f.ticketReads != 3 || h.f.branchReads != 1 {
+		t.Fatalf("ticket read %d times, want 3 (start, after the claim label, after the run); repository read %d times, want 1", h.f.ticketReads, h.f.branchReads)
+	}
+	h.e.ResetPolicies()
+	if _, err := h.e.Policy(context.Background(), "o/r"); err != nil || h.f.branchReads != 2 {
+		t.Fatalf("after ResetPolicies the repository is read again: %d %v", h.f.branchReads, err)
 	}
 }
 
