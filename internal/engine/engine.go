@@ -439,7 +439,13 @@ func (e *Engine) SweepRepos(ctx context.Context, repos []string) error {
 			errs = append(errs, err)
 			continue
 		}
-		stats, err := e.Stats(ctx)
+		var stats []Stats
+		items, err := e.allItems(ctx)
+		if err == nil {
+			// A sweep reads every item anyway, so it also lists any open proposal that is not listed.
+			errs = append(errs, e.markOpen(ctx, items))
+			stats, err = e.statsOf(ctx, items)
+		}
 		if err != nil {
 			errs = append(errs, err)
 		}

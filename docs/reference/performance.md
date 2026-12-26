@@ -27,7 +27,8 @@ the options.
   local bare repository stands in for GitHub's git.
 - **GitHub:** a local server. It adds no delay unless a table says 100 ms for each request.
 - **Store:** SQLite, with 100, 1000 and 5000 items (1.4, 14 and 68 MB). One item is worked to a
-  draft pull request and then copied with its log of 6 entries, so every item is in review.
+  draft pull request and then copied with its log of 6 entries, so every item is in review (the
+  tables below, except [a step](#a-step-by-stored-items)).
 - **Runs:** each command runs once and then 5 more times. The tables give the median of the later
   runs, which are warm. The first run, with the store just built, was close to the median except
   where a note says otherwise. The operating system's file cache was not emptied. Sweeps with a
@@ -137,12 +138,27 @@ ticket. The notes below are from `develop`.
 | 2000 | 711 ms | 711 ms | 195 ms |
 | 10,000 | 1.9 s | 2.1 s | 950 ms |
 
+## A step, by stored items
+
+A step reads its lane's open proposals, not every item
+([ynf #347](https://github.com/eyelock/ynf/issues/347)). Measured on 2026-12-26 with `start` on an
+item already in review, which is one step and no sweep, with 100 open proposals and the other items
+done. Times are the range of three medians of 5 runs, the two binaries taking turns, on a machine
+with a load average of 8 to 14.
+
+| Items in the store | 100 | 1000 | 5000 |
+|---|---|---|---|
+| `develop` at 122b2b0, which reads every item | 71-105 ms | 68-87 ms | 146-156 ms |
+| with open proposals listed | 69-83 ms | 51-62 ms | 65-69 ms |
+
+The tables above were measured before this, with every stored item in review. `scripts/perf.py` now
+leaves 100 in review and the rest done.
+
 ## The slow cases
 
-1. **Each step of an item reads every item in the store**, to count the lane's open proposals
-   (`laneFacts`). 100 due items take 1.5 s with 100 items in the store and 12 s with 5000 on
-   `develop`. A sweep and `handle` also read them all, which is most of their 0.5 s at 5000.
-   [ynf #347](https://github.com/eyelock/ynf/issues/347).
+1. **A sweep and `handle` read every item in the store**, for the lanes' numbers and to find the
+   items an event touches. That is most of their 0.5 s at 5000 items. A single step no longer does:
+   see below.
 2. **A run writes and removes the whole repository.** Each step makes a full checkout, so the time
    follows the repository's size, and `shadow run` pays it for each candidate.
    [ynf #348](https://github.com/eyelock/ynf/issues/348).
