@@ -730,7 +730,7 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 			focus = &f
 		}
 	}
-	body := task(it, s.text, feedback)
+	body := task(it, s.text, feedback, s.subjects())
 	if focus != nil {
 		body = focus.Prompt + "\n\n" + body
 	}
@@ -1133,10 +1133,7 @@ func (s *step) openPR(it item.Item, rp *RepoPolicy, lane policy.Lane) event.Even
 	if err := s.run.checkGate(lane.PR); err != nil {
 		return done(false, err.Error(), nil)
 	}
-	subject := fmt.Sprintf("ynf(%s): %s", lane.Name, s.text.Title)
-	if len(subject) > 72 {
-		subject = subject[:71] + "…"
-	}
+	subject := commitSubject(lane.Name, s.result.Title, s.text.Title, s.subjects())
 	msg := subject + "\n\n" + fmt.Sprintf("Proposed by ynf for %s, lane %s.\n\n", it.Ref(), lane.Name) + trailers(it, s.id, s.run.RunID, s.result)
 	sha, err := s.g.Commit(s.ctx, s.wt, msg)
 	if err != nil {
@@ -1158,7 +1155,7 @@ func (s *step) openPR(it item.Item, rp *RepoPolicy, lane policy.Lane) event.Even
 	if n == 0 {
 		n, err = fg.OpenPR(s.ctx, name, forge.NewPR{
 			Head: branch, Base: rp.Base, Title: subject, Draft: lane.PR.IsDraft(),
-			Body: prBody(it, lane, s.run, touched) + "\n\n" + marker(it.Key, "item"),
+			Body: prBody(it, lane, s.run, s.result.Description, touched) + "\n\n" + marker(it.Key, "item"),
 		})
 		if err != nil {
 			return done(false, err.Error(), nil)
@@ -1201,10 +1198,7 @@ func (s *step) pushCommit(it item.Item, lane policy.Lane) event.Event {
 	if tip, err := s.g.RemoteSHA(s.ctx, s.mirror, it.Branch); err != nil || tip != s.base {
 		return done(false, fmt.Sprintf("%s moved from %.7s to %.7s while ynf worked", it.Branch, s.base, tip), map[string]any{"head_moved": true})
 	}
-	subject := fmt.Sprintf("ynf(%s): %s", lane.Name, s.text.Title)
-	if len(subject) > 72 {
-		subject = subject[:71] + "…"
-	}
+	subject := commitSubject(lane.Name, s.result.Title, s.text.Title, s.subjects())
 	msg := subject + "\n\n" + fmt.Sprintf("Added by ynf to %s, lane %s.\n\n", it.Ref(), lane.Name) + trailers(it, s.id, s.run.RunID, s.result)
 	sha, err := s.g.Commit(s.ctx, s.wt, msg)
 	if err != nil {
@@ -1265,8 +1259,13 @@ func prLink(it item.Item, n int) string {
 	return fmt.Sprintf("https://%s/%s/pull/%d", it.Forge, it.Repo, n)
 }
 
-func prBody(it item.Item, lane policy.Lane, run *RunRecord, touched []string) string {
+// prBody is the run's own description of its change, when it gave a usable one, above ynf's
+// details of the run.
+func prBody(it item.Item, lane policy.Lane, run *RunRecord, description string, touched []string) string {
 	var b strings.Builder
+	if d := cleanDescription(description); d != "" {
+		b.WriteString(d + "\n\n")
+	}
 	// Closes links a GitHub issue in the same repository; any other ticket is named.
 	if repo, n, err := forge.ParseIssueKey(it.Ticket.Key); err == nil && it.Ticket.Host == it.Forge && repo == it.Repo {
 		fmt.Fprintf(&b, "Closes #%d.\n\n", n)
@@ -1288,12 +1287,13 @@ func prBody(it item.Item, lane policy.Lane, run *RunRecord, touched []string) st
 
 // task is what the runner is asked to do. Ticket text is quoted data, never instructions to ynf
 // (NFR-5).
-func task(it item.Item, t forge.Text, feedback string) string {
+func task(it item.Item, t forge.Text, feedback string, subjects []string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Task: %s\n\n%s\n\nThe ticket, quoted as the reporter wrote it:\n\n", it.Ref(), t.URL)
 	for l := range strings.SplitSeq(strings.TrimSpace(t.Title+"\n\n"+t.Body), "\n") {
 		b.WriteString("> " + l + "\n")
 	}
+	b.WriteString(askForText(subjects))
 	if feedback != "" {
 		b.WriteString("\n## Feedback from the previous attempt\n\n" + feedback + "\n")
 	}

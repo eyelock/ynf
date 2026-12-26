@@ -1,6 +1,6 @@
-// Package workspace is ynf's git: a mirror per repository, a checkout per step, and the commit and
-// push that only ynf (never the agent) performs (ADR-007). The token reaches git through
-// environment configuration, so it never appears in a process listing.
+// Package workspace is ynf's git: a mirror per repository, a checkout for each attempt at a run,
+// and the commit and push that only ynf (never the agent) performs (ADR-007). The token reaches git
+// through environment configuration, so it never appears in a process listing.
 package workspace
 
 import (
@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/eyelock/ynf/internal/telemetry"
@@ -206,6 +207,16 @@ func (w Workspace) Commit(ctx context.Context, wt, message string) (string, erro
 	}
 	out, err := w.git(ctx, wt, "rev-parse", "HEAD")
 	return strings.TrimSpace(out), err
+}
+
+// Subjects lists the subjects of the last n commits reachable from ref, merges left out: how the
+// repository writes them.
+func (w Workspace) Subjects(ctx context.Context, dir, ref string, n int) ([]string, error) {
+	out, err := w.git(ctx, dir, "log", "--no-merges", "--format=%s", "-n", strconv.Itoa(n), ref, "--")
+	if err != nil {
+		return nil, err
+	}
+	return lines(out), nil
 }
 
 // Head returns the checkout's HEAD commit.

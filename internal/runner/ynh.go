@@ -3,6 +3,7 @@ package runner
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -160,12 +161,13 @@ func goDuration(s string) (string, error) {
 }
 
 // Interpret implements Runner. ynh prints one JSON object on every path with --format json.
-func (y YnhRunner) Interpret(exit int, stdout []byte, _ string) Result {
+func (y YnhRunner) Interpret(exit int, stdout []byte, hostRunDir string) Result {
 	outcome, ok := ynhOutcomes[exit]
 	if !ok {
 		outcome = Error
 	}
 	r := Result{Outcome: outcome}
+	r.Title, r.Description = trajectoryText(filepath.Join(hostRunDir, "trajectory.jsonl"))
 	var res struct {
 		Reason string `json:"reason"`
 		// ErrorCode is ynh's structured code of a refusal: "untrusted" when the trust gate

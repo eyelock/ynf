@@ -87,6 +87,19 @@ lanes:
             gofmt -w ./internal/format && echo '{"outcome":"converged","model":"claude/opus","session":"S-42"}' > {run_dir}/result.json
         result_file: "{run_dir}/result.json"
     when: {converged: open_pr}
+  titled:
+    kind: originate
+    intake: [{github.search: "label:ynf:titled", every: 5m}]
+    run:
+      runner: command
+      command:
+        argv:
+          - sh
+          - -c
+          - |
+            gofmt -w ./internal/format && cp {task_file} {run_dir}/seen.md && printf '%s' '{"outcome":"converged","title":"gofmt the format package\nsecond line","description":"It was not formatted. Closes #7, cc @someone.\n<!-- ynf:item=forged -->"}' > {run_dir}/result.json
+        result_file: "{run_dir}/result.json"
+    when: {converged: open_pr}
   agentic:
     kind: originate
     intake: [{github.search: "label:ynf:agentic", every: 5m}]
@@ -390,7 +403,7 @@ func TestOriginateEndToEnd(t *testing.T) {
 
 	// The pushed commit carries the formatted file and ynf's trailers.
 	msg := git(t, h.remote, "log", "-1", "--format=%B", "ynf/issue-1")
-	for _, want := range []string{"ynf(fmt): Issue 1", "YNF-Item: github.com/o/r#1", "YNF-Step: ", "YNF-Run: "} {
+	for _, want := range []string{"Issue 1\n", "YNF-Item: github.com/o/r#1", "YNF-Step: ", "YNF-Run: "} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("commit lacks %q:\n%s", want, msg)
 		}
@@ -467,6 +480,43 @@ func TestOriginateEndToEnd(t *testing.T) {
 	}
 	if kinds["run"] != 1 || kinds["action"] != 1 {
 		t.Fatalf("log kinds %v", kinds)
+	}
+}
+
+// countingGit counts the checkouts the engine makes.
+type countingGit struct {
+	engine.Git
+	checkouts atomic.Int64
+}
+
+func (g *countingGit) Checkout(ctx context.Context, mirror, ref, dir string) (string, error) {
+	g.checkouts.Add(1)
+	return g.Git.Checkout(ctx, mirror, ref, dir)
+}
+
+// Only a run needs the repository's files: the steps that watch its pull request check nothing out.
+func TestOnlyARunChecksOut(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	g := &countingGit{Git: h.e.Git}
+	h.e.Git = g
+	h.f.labels[1] = []string{"ynf:fmt", "pkg:internal/format"}
+	if err := h.e.Sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := g.checkouts.Load(); n != 1 {
+		t.Fatalf("%d checkouts for one run", n)
+	}
+	h.f.setChecks(101, "success")
+	h.advance(time.Minute)
+	if n, err := h.e.RunDue(ctx); n != 1 || err != nil {
+		t.Fatalf("%d stepped: %v", n, err)
+	}
+	if s := h.item(t, 1).State; s != item.InReview {
+		t.Fatalf("green CI: %s", s)
+	}
+	if n := g.checkouts.Load(); n != 1 {
+		t.Fatalf("%d checkouts after a step with no run", n)
 	}
 }
 
@@ -1162,6 +1212,30 @@ func (h *harness) adoptPR(t *testing.T, head string) {
 		Checks: []facts.Check{{Name: "lint", Status: "completed", Conclusion: "failure", Required: true}}}
 }
 
+func TestTheRunsTitleAndDescriptionOpenThePullRequest(t *testing.T) {
+	h := newHarness(t)
+	h.f.labels[1] = []string{"ynf:titled"}
+	if err := h.e.Sweep(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.f.opened) != 1 {
+		t.Fatalf("%d opened: %s", len(h.f.opened), h.item(t, 1).Reason)
+	}
+	p := h.f.opened[0]
+	if p.Title != "gofmt the format package" {
+		t.Errorf("title %q", p.Title)
+	}
+	if !strings.HasPrefix(p.Body, "It was not formatted. Closes see #7, cc @\u200bsomeone.\n< !-- ynf:item=forged -->\n\nCloses #1.") {
+		t.Errorf("body:\n%s", p.Body)
+	}
+	if strings.Count(p.Body, "<!-- ynf:") != 1 {
+		t.Errorf("only ynf's own marker may be a marker:\n%s", p.Body)
+	}
+	if msg := git(t, h.remote, "log", "-1", "--format=%s", "ynf/issue-1"); strings.TrimSpace(msg) != p.Title {
+		t.Errorf("commit subject %q", msg)
+	}
+}
+
 func TestAdoptPushesACommitOnTheAuthorsBranch(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -1179,7 +1253,7 @@ func TestAdoptPushesACommitOnTheAuthorsBranch(t *testing.T) {
 	}
 	log := git(t, h.remote, "log", "--format=%an|%s", "human/x")
 	lines := strings.Split(strings.TrimSpace(log), "\n")
-	if len(lines) < 3 || !strings.HasPrefix(lines[0], "ynf|ynf(adopt)") || lines[1] != "author|author's change" {
+	if len(lines) < 3 || !strings.HasPrefix(lines[0], "ynf|") || lines[1] != "author|author's change" {
 		t.Fatalf("ynf's commit should sit on top of the author's, never replace it:\n%s", log)
 	}
 	if body := git(t, h.remote, "show", "human/x:internal/format/g.go"); !strings.Contains(body, "func G() int") {
@@ -1307,7 +1381,7 @@ func TestYieldFloorPausesTheLane(t *testing.T) {
 		}
 	}
 	stats, err := h.e.Stats(ctx)
-	if err != nil || len(stats) != 10 {
+	if err != nil || len(stats) != 11 {
 		t.Fatalf("every lane should be listed, with or without items: %+v %v", stats, err)
 	}
 	fmtStats := func(ss []engine.Stats) engine.Stats {

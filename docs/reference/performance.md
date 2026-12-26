@@ -3,6 +3,7 @@
 What ynf's commands cost, measured on 2026-12-24 and 2026-12-25 with [`scripts/perf.py`](https://github.com/eyelock/ynf/blob/develop/scripts/perf.py),
 on the latest release, 0.6.0, and on `develop` at 0e4e982. The two do not differ beyond noise. The
 times are ynf's own, plus its git: the agent is a shell one-liner and GitHub is a local fake.
+[A ynh lane](#a-ynh-lane) was measured on 2026-12-26, with `develop` at 122b2b0.
 
 ## Run it again
 
@@ -11,6 +12,8 @@ make build
 python3 scripts/perf.py --ynf 0.7.0=/path/to/a/release/ynf --ynf develop=bin/ynf \
   --items 100,1000,5000 --runs 5 --docker
 python3 scripts/perf.py --ynf develop=bin/ynf --items 100 --only store,runs --with ynh,ynm,ynr
+python3 scripts/perf.py --ynf 0.7.0=/path/to/a/release/ynf --ynf develop=bin/ynf \
+  --items 100 --runs 9 --only ynh --with ynh
 ```
 
 The full run takes about half an hour. Everything is written in a new temporary folder, with its own
@@ -128,6 +131,30 @@ ticket. The notes below are from `develop`.
   own.
 - **A store of 5000 items** adds about 0.25 s to `start`.
 
+## A ynh lane
+
+The same `start`, on a lane run by ynh 0.19.3 with its harness in a folder, with 100 items in the
+store and no delay. The agent is a stand-in for the `claude` CLI that changes one file and ends its
+turn at once. It takes about 30 ms to start (it is a Python script). ynh converges only when a
+blocking sensor passes, so each harness has one, the command `true`. Times are medians of 9 warm
+runs, with a load average of 3 to 4.
+
+| Lane | 0.6.0 | develop |
+|---|---|---|
+| Command runner | 758 ms | 770 ms |
+| ynh, a harness with 1 sensor | 982 ms | 1061 ms |
+| ynh, the same with 4 hooks, each `true` | 998 ms | 1021 ms |
+
+The first run of each series took 783 to 1398 ms.
+
+- **What a ynh lane adds** is 0.22 to 0.29 s. `ynh agent run` took 0.30 to 0.35 s in one traced run
+  of each, which includes the stand-in and the sensor.
+- **Hooks** are run by the vendor's CLI, not by ynf or ynh. ynh writes each hook's command,
+  unchanged, into the plugin it gives the CLI, and ynf runs none of its own. The stand-in runs no
+  hooks, so what the real CLI takes to run one is not measured here: it is at least the time of the
+  hook's command, each time the hook fires. Having 4 hooks in the harness made no difference beyond
+  noise to the run.
+
 ## Repository size
 
 `start` to a draft pull request, by the number of files in the repository.
@@ -154,13 +181,33 @@ with a load average of 8 to 14.
 The tables above were measured before this, with every stored item in review. `scripts/perf.py` now
 leaves 100 in review and the rest done.
 
+## Checkouts
+
+A step checks the repository out only when it runs the lane. A step that only watches, such as one
+that reads a pull request's checks or reviews, makes no checkout. The fetch into ynf's mirror of the
+repository is separate and copies no files.
+
+| Checkout | How often | Why it is needed |
+|---|---|---|
+| A run | Once for each attempt, retries included | The agent and the sensors read and write the whole tree and its `.git`. A reused one would carry over what the last run left: edits, ignored files, tool caches and git config, which ynf's own commit and push would then read. A retry can also start from another commit, the branch already proposed. [ADR-007](../adr/007-executor-and-containment.md) |
+| A `shadow run` candidate | Once for each candidate | Each starts from the commit before its own fix, and is a run like any other. |
+| The `shadow run` harness pin | At most once for each repository in a run | Where the harness is a folder in the repository, or ynf builds the agent image, it is taken from the default branch and used for every candidate. |
+
+A checkout is a local clone of the mirror, which hardlinks git's objects on the same filesystem, so
+what grows with the repository is writing its files. Nothing here was changed for
+[ynf #348](https://github.com/eyelock/ynf/issues/348): the times before and after it are those in
+[repository size](#repository-size). Run again on 2026-12-26, on `develop` at 122b2b0, `start` took
+389 ms at 200 files, 805 ms at 2000 and 2.7 s at 10,000, with a load average of 4 to 22, and one
+`git checkout` each time.
+
 ## The slow cases
 
 1. **A sweep and `handle` read every item in the store**, for the lanes' numbers and to find the
    items an event touches. That is most of their 0.5 s at 5000 items. A single step no longer does:
    see [a step, by stored items](#a-step-by-stored-items).
-2. **A run writes and removes the whole repository.** Each step makes a full checkout, so the time
-   follows the repository's size, and `shadow run` pays it for each candidate.
+2. **A run writes and removes the whole repository.** Each attempt at a run has a checkout of its
+   own, so the time follows the repository's size, and `shadow run` pays it for each candidate.
+   Isolation needs each one: see [checkouts](#checkouts).
    [ynf #348](https://github.com/eyelock/ynf/issues/348).
 3. **A sweep's API requests are serial, and some are repeated.** 100 open pull requests at 100 ms a
    request take 78 s, longer than the minute between `serve`'s sweeps.
@@ -168,6 +215,7 @@ leaves 100 in review and the rest done.
 
 ## Not measured
 
-A lane run by ynh, so its hooks and what ynf adds around them; a lane with an egress `allow` list, or
-one that builds an image; `serve` and its webhooks; the S3 store; an MCP tracker; the real GitHub
+A real vendor CLI, so its start, its model and its running of hooks; a ynh lane in docker, or with a
+pinned harness or one that includes others; a lane with an egress `allow` list, or one that builds an
+image; `serve` and its webhooks; the S3 store; an MCP tracker; the real GitHub
 and a remote git; Linux.
