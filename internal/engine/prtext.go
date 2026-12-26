@@ -24,8 +24,8 @@ var (
 	htmlRe   = regexp.MustCompile(`<([A-Za-z!/?])`)
 	entityRe = regexp.MustCompile(`&([#A-Za-z])`)
 	// closingRe is a word GitHub closes an issue on, then only punctuation and space, then what
-	// may name an issue.
-	closingRe = regexp.MustCompile(`(?i)(^|[^\pL\pN])(close[sd]?|fix(?:es|ed)?|resolve[sd]?)((?:[\s\pZ]|[:*_~\[\]()<>|"'\\\x60-])*)((?:[\w.-]+/[\w.-]+)?#\d|GH-\d|https?://|www\.)`)
+	// may name an issue: a reference, a URL, or a link, whose target can be one however it reads.
+	closingRe = regexp.MustCompile(`(?i)(^|[^\pL\pN])(close[sd]?|fix(?:es|ed)?|resolve[sd]?)((?:[\s\pZ]|[:*_~\[\]()<>|"'\\\x60-])*)((?:[\w.-]+/[\w.-]+)?#\d|GH-\d|https?://|www\.|(?:[^\[\]]|\[[^\[\]]*\])*\][(\[])`)
 	mentionRe = regexp.MustCompile(`@([\pL\pN_])`)
 )
 
@@ -165,22 +165,30 @@ func cleanDescription(s string) string {
 }
 
 // closeFence ends a code block the text leaves open, which would otherwise take in all that ynf
-// writes below it.
+// writes below it. It first takes the indentation off every fence, so that none is inside a list
+// item: such a block ends with the item, and a closer written after it would open a new one.
 func closeFence(s string) string {
 	open := ""
-	for l := range strings.SplitSeq(s, "\n") {
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
 		t := strings.TrimLeft(l, " ")
 		if len(l)-len(t) > 3 || !strings.HasPrefix(t, "```") && !strings.HasPrefix(t, "~~~") {
 			continue
 		}
+		lines[i] = t
 		mark := t[:len(t)-len(strings.TrimLeft(t, t[:1]))]
+		info := t[len(mark):]
 		switch {
 		case open == "":
-			open = mark
-		case strings.HasPrefix(mark, open) && strings.TrimSpace(t[len(mark):]) == "":
+			// Backticks after backticks are inline code, not a fence.
+			if mark[0] != '`' || !strings.Contains(info, "`") {
+				open = mark
+			}
+		case strings.HasPrefix(mark, open) && strings.Trim(info, " \t") == "":
 			open = ""
 		}
 	}
+	s = strings.Join(lines, "\n")
 	if open != "" {
 		s += "\n" + open
 	}

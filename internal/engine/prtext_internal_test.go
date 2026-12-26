@@ -47,18 +47,25 @@ func TestCommitSubjectWithALongLaneName(t *testing.T) {
 
 func TestCleanDescription(t *testing.T) {
 	for in, want := range map[string]string{
-		"":                                "",
-		" … \n":                           "",
-		"Fixes: #1":                       "Fixes: see #1",
-		"**closed** [#2](u)":              "**closed** [see #2](u)",
-		"resolve\nGH-3":                   "resolve\nsee GH-3",
-		"close https://github.com/o/r/3":  "close see https://github.com/o/r/3",
-		"it fixes the parser, see #5":     "it fixes the parser, see #5",
-		"a <details> b < c, &#64;x":       "a < details> b < c, & #64;x",
-		"<<!---- x":                       "<< !---- x",
-		"mail a@b.c":                      "mail a@\u200bb.c",
-		"```go\nx := 1":                   "```go\nx := 1\n```",
-		"````\n```\n````\nand ~~~ inline": "````\n```\n````\nand ~~~ inline",
+		"":                                     "",
+		" … \n":                                "",
+		"Fixes: #1":                            "Fixes: see #1",
+		"**closed** [#2](u)":                   "**closed** [see #2](u)",
+		"resolve\nGH-3":                        "resolve\nsee GH-3",
+		"close https://github.com/o/r/3":       "close see https://github.com/o/r/3",
+		"it fixes the parser, see #5":          "it fixes the parser, see #5",
+		"a <details> b < c, &#64;x":            "a < details> b < c, & #64;x",
+		"<<!---- x":                            "<< !---- x",
+		"mail a@b.c":                           "mail a@\u200bb.c",
+		"```go\nx := 1":                        "```go\nx := 1\n```",
+		"````\n```\n````\nand ~~~ inline":      "````\n```\n````\nand ~~~ inline",
+		"```go test``` now passes.":            "```go test``` now passes.",
+		"~~~ a`b\nx":                           "~~~ a`b\nx\n~~~",
+		"1. step\n\n   ```\n   code":           "1. step\n\n```\n   code\n```",
+		"```\nx\n```\u00a0\ny":                 "```\nx\n```\u00a0\ny\n```",
+		"fixes [this](https://x/o/r/issues/3)": "fixes [see this](https://x/o/r/issues/3)",
+		"Closes: [the [old] bug][1]":           "Closes: [see the [old] bug][1]",
+		"fix the [docs](u)":                    "fix the [docs](u)",
 	} {
 		if got := cleanDescription(in); got != want {
 			t.Errorf("%q: got %q want %q", in, got, want)
