@@ -146,8 +146,9 @@ ticket. The notes below are from `develop`.
 2. **A run writes and removes the whole repository.** Each step makes a full checkout, so the time
    follows the repository's size, and `shadow run` pays it for each candidate.
    [ynf #348](https://github.com/eyelock/ynf/issues/348).
-   [ynf #349](https://github.com/eyelock/ynf/issues/349). Since fixed: see
+3. **A sweep's API requests were serial, and some were repeated.** Since fixed: see
    [API requests](#api-requests).
+   [ynf #349](https://github.com/eyelock/ynf/issues/349).
 
 ## API requests
 
