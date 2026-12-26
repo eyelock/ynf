@@ -44,7 +44,7 @@ class Forge:
 
     def __init__(self, remote, latency):
         self.remote, self.latency = remote, latency
-        self.executor, self.image = "process", "alpine:3.20"
+        self.executor, self.image, self.lanes = "process", "alpine:3.20", None
         self.tickets, self.pulls, self.requests = {}, {}, []
         forge = self
 
@@ -111,7 +111,7 @@ class Forge:
         if rest.startswith("contents/"):
             path = rest.removeprefix("contents/")
             if path == ".agents/factory/lanes.yaml":
-                text = LANES % {"executor": self.executor, "image": self.image}
+                text = self.lanes or LANES % {"executor": self.executor, "image": self.image}
                 return 200, {"type": "file", "encoding": "base64", "content": base64.b64encode(text.encode()).decode()}
             if path == ".github/workflows":
                 return 200, [{"type": "file", "name": "ci.yml"}]
@@ -551,6 +551,77 @@ def reposize(ynf, args, out):
     args.files = given
 
 
+# A stand-in for the claude CLI: it answers ynh's stream-json protocol, changes one file and ends its
+# turn at once, so a ynh lane's time is ynf's, ynh's and git's. It runs no hooks: the real CLI does.
+CLAUDE = """#!%s -IS
+import json, sys
+def say(**e):
+    print(json.dumps(e), flush=True)
+mode = sys.argv[sys.argv.index("--permission-mode") + 1] if "--permission-mode" in sys.argv else "default"
+for line in sys.stdin:
+    m = json.loads(line)
+    if m.get("type") == "control_request":
+        say(type="control_response", response=dict(subtype="success", request_id=m["request_id"], response={}))
+    elif m.get("type") == "user":
+        open("touched.txt", "a").write("x\\n")
+        use = dict(input_tokens=1, output_tokens=1)
+        say(type="system", subtype="init", permissionMode=mode, model="claude-perf")
+        say(type="assistant", message=dict(id="m", model="claude-perf", role="assistant", usage=use,
+                                           content=[dict(type="text", text="done")]))
+        say(type="result", subtype="success", result="done", usage=use, total_cost_usd=0)
+"""
+
+YNH_LANE = """version: 1
+lanes:
+  fmt:
+    kind: originate
+    intake: [{github.search: "label:ynf:fmt", every: 5m}]
+    run: {runner: ynh, executor: process, ynh: {harness: %s}}
+    when: {converged: open_pr}
+"""
+
+
+def ynhlane(ynf, args, out):
+    """A ticket to a draft pull request on a ynh lane, with a harness of one sensor, without
+    and with hooks, beside the same ticket on a command lane. Needs --with ynh."""
+    w, _ = seeded(ynf, args, 100)
+    claude = os.path.join(w.path, "claude")
+    with open(claude, "w") as f:
+        f.write(CLAUDE % sys.executable)
+    os.chmod(claude, 0o755)
+    hook = [{"command": "true"}]
+    # ynh converges only when a blocking sensor passes, so each harness has one.
+    sensor = {"ok": {"category": "behaviour", "source": {"command": "true"}, "output": {"format": "text"}}}
+    harnesses = {
+        "1 sensor": {"sensors": sensor},
+        "1 sensor and 4 hooks": {
+            "sensors": sensor,
+            "hooks": {k: hook for k in ("before_tool", "after_tool", "before_prompt", "on_stop")},
+        },
+    }
+    n = dict(v=10)
+
+    def start(i):
+        n["v"] += 1
+        w.forge.ticket(n["v"], ["ynf:fmt"])
+        return ["start", "o/r#%d" % n["v"]]
+
+    glob = ["--interactive"]
+    out["start, command lane"] = measure(w, None, args.runs, before=start, glob=glob)
+    for i, (label, extra) in enumerate(harnesses.items()):
+        folder = os.path.join(w.root, "harness%d" % i)
+        os.makedirs(os.path.join(folder, ".agents", "harness"))
+        with open(os.path.join(folder, ".agents", "harness", "plugin.json"), "w") as f:
+            json.dump(dict(name="perf%d" % i, version="0.1.0", default_vendor="claude", **extra), f)
+        w.forge.lanes = YNH_LANE % folder
+        out["start, ynh lane, " + label] = measure(w, None, args.runs, before=start, glob=glob)
+        out["_where it goes, " + label] = w.breakdown(start(0), glob=glob)
+        log = w.run("items", "log", "o/r#%d" % n["v"]).stdout
+        if "converged" not in log:
+            sys.exit("the ynh lane run did not converge:\n" + log)
+    w.close()
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--ynf", action="append", required=True, help="label=path, repeatable")
@@ -562,11 +633,13 @@ def main():
     ap.add_argument("--with", dest="with_tools", default="", help="tools ynf may find, such as ynh,ynm,ynr")
     ap.add_argument("--docker", action="store_true", help="also time a run in the docker executor")
     ap.add_argument("--only", default="startup,edit,store,runs,reposize,latency,nospool",
-                    help="parts to run: startup,edit,store,runs,reposize,latency,nospool")
+                    help="parts to run: startup,edit,store,runs,reposize,latency,nospool, and ynh with --with ynh")
     ap.add_argument("--latency", type=float, default=0.1, help="the latency part's delay per API request, seconds")
     ap.add_argument("--out", help="write the results as JSON here too")
     args = ap.parse_args()
     args.with_tools = [t for t in args.with_tools.split(",") if t]
+    if "ynh" in args.only.split(",") and "ynh" not in args.with_tools:
+        ap.error("--only ynh needs --with ynh")
     only, sizes = args.only.split(","), [int(x) for x in args.items.split(",")]
     results = dict(started=time.strftime("%Y-%m-%d %H:%M %Z"), load=load(), with_tools=args.with_tools,
                    runs=args.runs, files=args.files, commits=args.commits, binaries={})
@@ -607,6 +680,8 @@ def main():
                 part("runs, store of %d items" % n, runs, n)
         if "reposize" in only:
             part("repository size", reposize)
+        if "ynh" in only:
+            part("a ynh lane, store of 100 items", ynhlane)
         if "nospool" in only:
             part("runs without a spool, store of %d items" % sizes[0], runs, sizes[0], spool=False)
         if "latency" in only:
