@@ -12,6 +12,7 @@ import (
 
 	"github.com/eyelock/ynf/internal/facts"
 	"github.com/eyelock/ynf/internal/item"
+	"github.com/eyelock/ynf/internal/lease"
 	"github.com/eyelock/ynf/internal/policy"
 	"github.com/eyelock/ynf/internal/store"
 )
@@ -73,15 +74,9 @@ func (e *Engine) laneFacts(ctx context.Context, repo, lane string) (*facts.Lane,
 	if err != nil {
 		return nil, err
 	}
-	items, err := e.allItems(ctx)
+	open, err := e.openProposals(ctx, repo, lane)
 	if err != nil {
 		return nil, err
-	}
-	open := 0
-	for _, it := range items {
-		if e.repoOf(it) == repo && it.Lane == lane && (it.State == item.Proposed || it.State == item.InReview) {
-			open++
-		}
 	}
 	reason := s.Reason
 	if s.By != "" {
@@ -92,6 +87,77 @@ func (e *Engine) laneFacts(ctx context.Context, repo, lane string) (*facts.Lane,
 		l.PausedReason = reason
 	}
 	return l, nil
+}
+
+// openIndexKey records that the items stored before open proposals were listed are listed now.
+const openIndexKey = "index/open"
+
+// openProposals counts a lane's proposals awaiting review, reading only the items listed as such.
+func (e *Engine) openProposals(ctx context.Context, repo, lane string) (int, error) {
+	if err := e.buildOpenIndex(ctx); err != nil {
+		return 0, err
+	}
+	prefix := lease.OpenPrefix(lane)
+	keys, err := e.Store.Keys(ctx, prefix)
+	if err != nil {
+		return 0, err
+	}
+	open := 0
+	for _, k := range keys {
+		it, _, err := lease.Load(ctx, e.Store, strings.TrimPrefix(k, prefix))
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		if e.repoOf(it) == repo && it.Lane == lane && lease.Open(it.State) {
+			open++
+		}
+	}
+	return open, nil
+}
+
+// buildOpenIndex lists the open proposals of a store that has never had them listed. It reads
+// every item, once.
+func (e *Engine) buildOpenIndex(ctx context.Context) error {
+	_, _, err := e.Store.Get(ctx, openIndexKey)
+	if !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	items, err := e.allItems(ctx)
+	if err != nil {
+		return err
+	}
+	if err := e.markOpen(ctx, items); err != nil {
+		return err
+	}
+	_, err = e.Store.Put(ctx, openIndexKey, []byte("{}"), "")
+	if errors.Is(err, store.ErrConflict) {
+		return nil
+	}
+	return err
+}
+
+// markOpen lists any open proposal that is not listed: one saved by an older ynf, which does not
+// list them.
+func (e *Engine) markOpen(ctx context.Context, items []item.Item) error {
+	keys, err := e.Store.Keys(ctx, "open/")
+	if err != nil {
+		return err
+	}
+	listed := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		listed[k] = true
+	}
+	for _, it := range items {
+		if lease.Open(it.State) && !listed[lease.OpenPrefix(it.Lane)+it.Key] {
+			if err := lease.MarkOpen(ctx, e.Store, it); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (e *Engine) allItems(ctx context.Context) ([]item.Item, error) {
@@ -154,6 +220,10 @@ func (e *Engine) Stats(ctx context.Context) ([]Stats, error) {
 	if err != nil {
 		return nil, err
 	}
+	return e.statsOf(ctx, items)
+}
+
+func (e *Engine) statsOf(ctx context.Context, items []item.Item) ([]Stats, error) {
 	by := map[string]*Stats{}
 	enrolled, err := e.Enrolled(ctx)
 	if err != nil {

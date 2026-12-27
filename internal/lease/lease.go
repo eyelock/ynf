@@ -184,6 +184,12 @@ func (h *Holder) put(ctx context.Context, it item.Item) error {
 	if err != nil {
 		return err
 	}
+	was, is := Open(h.item.State), Open(it.State)
+	if is && !was {
+		if err := MarkOpen(ctx, h.s, it); err != nil {
+			return err
+		}
+	}
 	nv, err := h.s.Put(ctx, h.key, doc, h.version)
 	if errors.Is(err, store.ErrConflict) {
 		h.lost = true
@@ -193,5 +199,9 @@ func (h *Holder) put(ctx context.Context, it item.Item) error {
 		return err
 	}
 	h.version, h.item = nv, it
+	if was && !is {
+		// The item is saved: a marker left behind costs one read and is not counted.
+		_ = unmarkOpen(ctx, h.s, it)
+	}
 	return nil
 }

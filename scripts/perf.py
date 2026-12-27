@@ -29,6 +29,11 @@ lanes:
 """
 
 
+# How many of a grown store's items are open proposals.
+OPEN = 100
+STEP = "start, an item already tracked"
+
+
 def git(cwd, *args):
     """git with none of the user's settings: no signing, hooks or background maintenance."""
     env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
@@ -287,7 +292,8 @@ class World:
         return sqlite3.connect(os.path.join(os.path.dirname(self.config), "state.db"))
 
     def grow(self, n):
-        """Copies the one item in the store, with its log, until there are n items."""
+        """Copies the one item in the store, with its log, until there are n items. The first OPEN are
+        left in review, as that one is; the rest are done: stored items a step has no use for."""
         db = self.db()
         (key, version, body), = db.execute("select key, version, body from docs where key like 'item/%'").fetchall()
         log = db.execute("select item, id, time, kind, body from log where item = ?", (key,)).fetchall()
@@ -297,6 +303,8 @@ class World:
             m = 100000 + i
             new = key[: -len(number)] + str(m)
             text = body.decode().replace(key, new).replace('"number":%s' % number, '"number":%d' % m).replace("#%s" % number, "#%d" % m)
+            if i >= OPEN:
+                text = json.dumps(dict(json.loads(text), state="done"), separators=(",", ":"))
             db.execute("insert into docs values (?, ?, ?)", (new, version, text.encode()))
             db.executemany("insert into log values (?, ?, ?, ?, ?)",
                            [(new, r[1], r[2], r[3], r[4]) for r in log])
@@ -405,6 +413,8 @@ def store(ynf, args, items, out):
         out[label] = measure(w, argv[len(glob):], args.runs, glob=glob, check=None)
         p = w.run(*argv[len(glob):], glob=glob, check=None)
         out[label]["exit"] = p.returncode
+    # One step of one item and nothing else: what a step costs by the number of stored items.
+    out[STEP] = measure(w, ["start", ref, "--lane", "fmt"], args.runs, glob=["--interactive"])
     for argv in (["doctor"], ["sweep"]):
         out["_where %s goes" % argv[0]] = w.breakdown(argv)
     out["pause"] = measure(w, ["pause", "fmt", "--reason", "perf"], args.runs)

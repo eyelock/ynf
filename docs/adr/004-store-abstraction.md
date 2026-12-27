@@ -51,8 +51,16 @@ need nothing more from a provider.
 is ignored and deleted. The item document is the authority; markers are an index.
 
 **Every step touches one item.** Cross-item consistency is never needed: correlation goes through
-create-only aliases (ADR-002), and lane-wide counters (open proposals, yield) are computed from
-item documents on a schedule rather than kept transactionally.
+create-only aliases (ADR-002), and lane-wide counters are not kept transactionally. Yield is
+computed from the item documents by each sweep.
+
+**Open proposals are listed, so a step does not read every item.** A lane's proposals awaiting
+review have a marker each, `open/<lane>/<item key>`, written before the item is saved as open and
+removed after it is saved as anything else. Markers are an index, like due markers: a step reads
+each marked item and counts only those still open, so a marker left by a crash is harmless. The
+first step on a store with no `index/open` document reads every item once to write them, and each
+sweep writes any that are missing, which covers items saved by an older ynf sharing the store.
+Until that sweep, an older ynf's open proposals are not counted.
 
 **Configuration** is a URL: `sqlite://<home folder>/state.db` (ADR-009), `s3://bucket/prefix?region=…`,
 `dynamodb://table?region=…&blobs=s3://bucket/prefix`.
