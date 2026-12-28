@@ -159,7 +159,7 @@ base image has Claude, Codex and Cursor only, so `opencode` needs a `base` that 
 | Field | Meaning |
 |---|---|
 | `number`, `state`, `merged`, `draft`, `fork` | The pull request's own state |
-| `changes_requested`, `approved` | From the latest review by each reviewer |
+| `changes_requested`, `approved` | From the latest review by each reviewer. A standing `changes_requested` [reacts once](#what-resume_with-does) |
 | `ci` | `pending`, `success` or `failure`, summed over the checks that gate (below) |
 | `required_unknown` | `true` when neither branch protection nor the repository's rulesets could be read, so no check is marked required |
 | `checks` | Every check run and commit status on the head commit, and every required check that has not reported |
@@ -324,6 +324,10 @@ and `ci_output` are accepted by the schema and treated alike.
 
 `changes_requested` is read only while the item is `in_review`, which it reaches once CI is green. A
 review that requests changes while CI is still pending or failing is not acted on until then.
+
+A request for changes is acted on once. It stands after ynf pushes a fix, so the item records when
+the newest request it has acted on was submitted, and only a newer one reacts, whatever the reaction.
+A pull request that still has the old request goes back to `in_review` and waits for the reviewer.
 
 Accepted as it stands (ynf #219): feeding review comment text or CI output to the run is not built.
 Doing so needs decisions not yet made: what `ynh agent run --resume` should resume, how much log text
