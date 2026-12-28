@@ -61,7 +61,9 @@ type PR struct {
 	// no check is marked required and every check gates (CIState).
 	RequiredUnknown  bool `json:"required_unknown,omitempty"`
 	ChangesRequested bool `json:"changes_requested"`
-	Approved         bool `json:"approved"`
+	// ChangesRequestedAt is when the newest of the standing changes requests was submitted.
+	ChangesRequestedAt time.Time `json:"changes_requested_at,omitzero"`
+	Approved           bool      `json:"approved"`
 }
 
 // StatusExpected is the status of a required check that has not reported: no check run or commit

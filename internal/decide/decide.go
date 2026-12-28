@@ -270,7 +270,8 @@ func (d *decider) proposed() {
 	case pr.State == "closed":
 		d.to(item.Closed, "#%d closed without merging", pr.Number)
 		return
-	case pr.ChangesRequested && it.State == item.InReview:
+	case it.State == item.InReview && unanswered(pr, it.ChangesActedAt):
+		it.ChangesActedAt = pr.ChangesRequestedAt
 		d.react("changes_requested", Escalate, "A reviewer requested changes on the pull request.")
 		return
 	}
@@ -360,6 +361,12 @@ func (d *decider) merged() {
 		d.actions = append(d.actions, Action{Kind: NewRound})
 		d.wake(d.in.Poll.Review)
 	}
+}
+
+// unanswered reports a changes request newer than the last one acted on. One with no time, as in
+// decisions recorded before the time was read, cannot be told apart and is always acted on.
+func unanswered(pr *facts.PR, acted time.Time) bool {
+	return pr.ChangesRequested && (pr.ChangesRequestedAt.IsZero() || pr.ChangesRequestedAt.After(acted))
 }
 
 // noCI reacts when the head commit has had no check or status of any kind for the lane's

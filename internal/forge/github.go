@@ -160,7 +160,7 @@ func (g *GitHub) PullRequest(ctx context.Context, repo string, number int) (*fac
 	wg.Go(func() { runs, runsErr = g.checkRuns(ctx, o, r, p.HeadSHA) })
 	wg.Go(func() { statuses, statusesErr = g.statuses(ctx, o, r, p.HeadSHA) })
 	wg.Go(func() {
-		reviews, _, reviewErr = g.c.PullRequests.ListReviews(ctx, o, r, number, &github.ListOptions{PerPage: 100})
+		reviews, reviewErr = g.reviews(ctx, o, r, number)
 	})
 	wg.Wait()
 	switch {
@@ -212,17 +212,41 @@ func (g *GitHub) PullRequest(ctx context.Context, repo string, number int) (*fac
 		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.App, b.App), cmp.Compare(a.AppID, b.AppID))
 	})
 
-	latest := map[string]string{}
+	latest := map[string]*github.PullRequestReview{}
 	for _, rv := range reviews {
 		if s := rv.GetState(); s == "APPROVED" || s == "CHANGES_REQUESTED" || s == "DISMISSED" {
-			latest[rv.GetUser().GetLogin()] = s
+			latest[rv.GetUser().GetLogin()] = rv
 		}
 	}
-	for _, s := range latest {
-		p.ChangesRequested = p.ChangesRequested || s == "CHANGES_REQUESTED"
-		p.Approved = p.Approved || s == "APPROVED"
+	for _, rv := range latest {
+		switch rv.GetState() {
+		case "CHANGES_REQUESTED":
+			p.ChangesRequested = true
+			if at := rv.GetSubmittedAt().Time; at.After(p.ChangesRequestedAt) {
+				p.ChangesRequestedAt = at
+			}
+		case "APPROVED":
+			p.Approved = true
+		}
 	}
 	return p, nil
+}
+
+// reviews lists every review, oldest first, so the newest are not lost past the first page.
+func (g *GitHub) reviews(ctx context.Context, o, r string, number int) ([]*github.PullRequestReview, error) {
+	var out []*github.PullRequestReview
+	opt := &github.ListOptions{PerPage: 100}
+	for {
+		res, resp, err := g.c.PullRequests.ListReviews(ctx, o, r, number, opt)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, res...)
+		if resp.NextPage == 0 {
+			return out, nil
+		}
+		opt.Page = resp.NextPage
+	}
 }
 
 func (g *GitHub) checkRuns(ctx context.Context, o, r, sha string) ([]*github.CheckRun, error) {

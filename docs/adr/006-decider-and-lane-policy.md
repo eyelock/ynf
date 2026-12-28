@@ -41,6 +41,10 @@ The decider stays pure here: the merge time, the tracker's `recheck_after` and t
 `checked_at` are facts recorded with each decision, and starting a round is an action,
 `new_round`.
 
+**A changes request is acted on once.** A reviewer's request stands after a fix is pushed, so
+the item records when the newest one it acted on was submitted, and only a newer one takes the
+`changes_requested` edge again.
+
 **The action vocabulary.** Internally the decider emits `run`, `resume_with_feedback`, `open_pr`,
 `push_commit` (an adopted item's branch), `comment`, `label`, `transition_ticket`,
 `request_review`, `escalate`, `quarantine`, `wait_until` and `close`. A lane names a subset of
@@ -228,3 +232,4 @@ environment.
 
 - 2026-10-03: drafted.
 - 2026-12-28: the `merged` state and `new_round` (ynf #328).
+- 2026-12-28: a changes request is acted on once, not again after every fix (ynf #352).
