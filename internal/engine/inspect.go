@@ -61,7 +61,7 @@ func (e *Engine) Connections(ctx context.Context) ([]Connection, error) {
 	}
 	e.mu.Lock()
 	forgeNames := maps.Clone(e.forgeNames)
-	trackerHosts := maps.Clone(e.trackerHosts)
+	named := maps.Clone(e.named)
 	e.mu.Unlock()
 	providerOf := func(m map[string]map[string]any, name string) string {
 		p, _ := m[name]["provider"].(string)
@@ -81,10 +81,10 @@ func (e *Engine) Connections(ctx context.Context) ([]Connection, error) {
 	for _, c := range slices.Clone(out) {
 		out = append(out, Connection{Kind: "tracker", Name: c.Name, Provider: "github", Host: c.Host, OK: c.OK, Detail: "its forge's issues"})
 	}
-	for _, name := range slices.Sorted(maps.Keys(trackerHosts)) {
-		host := trackerHosts[name]
+	for _, name := range slices.Sorted(maps.Keys(named)) {
+		host := named[name].host
 		c := Connection{Kind: "tracker", Name: name, Provider: providerOf(fp.File.Trackers, name), Host: host, OK: true, Detail: "configured"}
-		tr, err := e.tracker(tracker.Ref{Host: host})
+		tr, err := e.instance(tracker.Ref{Host: host}, name)
 		switch {
 		case err != nil:
 			c.OK, c.Detail = false, err.Error()

@@ -189,6 +189,13 @@ always read at its root, from its default branch. The factory folder holds:
   Map `comments` so a retried step never comments twice: ynf posts a comment only if none of
   those texts contains its hidden marker, as it does on GitHub. Without `comments` it cannot
   tell, and a retried step may post the same comment again.
+  For lanes with a [`tracker` intake](lanes.md#intake), add `search`, a tool and arguments that
+  find work, and `hits`, CEL that reads its result: `list` (the hits, from `result`), `key` (a
+  hit's ticket key, from `hit`) and, if the tool pages, `next` (the next page, from `result`:
+  null or `""` after the last). In `search`'s arguments `{repo}` is replaced by the repository as
+  it is enrolled, and a string that is exactly `{page}` by the next page; that argument is left
+  out of the first call. `next` and `{page}` go together. At most 10 pages are read, and ynf warns
+  when there are more. `get` is still read before every decision.
   These are declared only here: they carry credentials and decide which repositories ynf
   touches, so a target repository can never declare or change them.
 - `lanes.yaml`, optional: lanes and defaults for every enrolled repository. A target repository's

@@ -49,6 +49,14 @@
           "label",
           "fields"
         ],
+        "dependentRequired": {
+          "search": [
+            "hits"
+          ],
+          "hits": [
+            "search"
+          ]
+        },
         "properties": {
           "provider": {
             "const": "mcp",
@@ -99,6 +107,33 @@
           },
           "label": {
             "$ref": "#/$defs/call"
+          },
+          "search": {
+            "$ref": "#/$defs/call",
+            "description": "The tool that finds work, for lanes with a tracker intake; with it, hits. In its arguments {repo} is replaced by the repository, and a string that is exactly {page} by the next page."
+          },
+          "hits": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "list",
+              "key"
+            ],
+            "description": "CEL over the search tool's result.",
+            "properties": {
+              "list": {
+                "type": "string",
+                "description": "The list of hits, from result."
+              },
+              "key": {
+                "type": "string",
+                "description": "A hit's ticket key, from hit."
+              },
+              "next": {
+                "type": "string",
+                "description": "The next page, from result: null or \"\" after the last. At most 10 pages are read."
+              }
+            }
           },
           "fields": {
             "type": "object",

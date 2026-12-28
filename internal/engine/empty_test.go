@@ -78,6 +78,7 @@ func TestAnEmptySearchIsSaidOnce(t *testing.T) {
 		}
 	}
 	buf.Reset()
+	h.advance(5 * time.Minute)
 	if err := h.e.Sweep(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -86,11 +87,13 @@ func TestAnEmptySearchIsSaidOnce(t *testing.T) {
 	}
 	// A match resets it, so the next empty search is said again.
 	h.f.labels[1] = []string{"ynf:fmt", "pkg:internal/format"}
+	h.advance(5 * time.Minute)
 	if err := h.e.Sweep(ctx); err != nil {
 		t.Fatal(err)
 	}
 	h.f.labels[1] = nil
 	buf.Reset()
+	h.advance(5 * time.Minute)
 	if err := h.e.Sweep(ctx); err != nil {
 		t.Fatal(err)
 	}

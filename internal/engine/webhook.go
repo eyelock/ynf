@@ -145,7 +145,7 @@ func (e *Engine) HandleGitHubEvent(ctx context.Context, name string, body []byte
 	}
 	var errs []error
 	if len(t.Issues) > 0 || len(t.PRs) > 0 {
-		errs = append(errs, e.SweepRepos(ctx, []string{repo}))
+		errs = append(errs, e.SweepRepos(LookNow(ctx), []string{repo})) // a webhook is a reason to look at once
 	}
 	for _, k := range keys {
 		it, _, err := loadItem(ctx, e, k)

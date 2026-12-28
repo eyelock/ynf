@@ -15,7 +15,7 @@ notice their tickets, and an item waiting in a paused lane never settles.
 ynf sweep --lane gofmt
 ```
 
-A sweep does two things. It runs each lane's search and starts tracking any ticket it hasn't seen,
+A sweep does two things. It runs each lane's search, if `every` says it is due, and starts tracking any ticket it hasn't seen,
 then steps every item whose timer is due. The log shows both:
 
 ```text
@@ -42,15 +42,16 @@ proposed item asks to be checked again after `poll.ci`, fifteen seconds in your 
 finished green, so it moved to `in_review`, and the issue's label changed to `ynf:in-review`. (If
 its CI is still running, it stays `proposed`, with the reason `#13: CI pending`.)
 
-Once a ticket has been taken on, its lane's label is gone, so a later sweep's search finds nothing.
+Each lane's `every: 5m` means a sweep searches again only when about five minutes have passed;
+`ynf sweep --now` searches at once. Once a ticket has been taken on, its lane's label is gone, so a later search finds nothing.
 The log says so, once, and the exit code does not change:
 
 ```text
 level=INFO msg="lane gofmt: no matching items (GitHub search can lag a newly added label by a minute)" repo=<you>/ynf-sandbox
 ```
 
-If you add a label and sweep at once, this is also what you see when GitHub's search has not caught
-up yet. Wait a minute and sweep again.
+If you add a label and run `ynf sweep --now` at once, this is also what you see when GitHub's search
+has not caught up yet. Wait a minute and run it again.
 
 An item **settles** when nothing more happens without a person: in review, escalated, quarantined,
 ignored, done or closed. `proposed` isn't settled: CI is still to come.

@@ -1366,6 +1366,7 @@ func TestQueueDivergenceHoldsNewWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.f.labels[2] = []string{"ynf:fmt", "pkg:internal/format"}
+	h.advance(5 * time.Minute)
 	if err := h.e.Sweep(ctx); err != nil {
 		t.Fatal(err)
 	}

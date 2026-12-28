@@ -47,8 +47,11 @@ type Item struct {
 	Kind   string      `json:"kind"` // originate or adopt
 	Lane   string      `json:"lane"`
 	Ticket tracker.Ref `json:"ticket"`
-	Forge  string      `json:"forge"` // the code's forge host: github.com
-	Repo   string      `json:"repo"`  // owner/name on Forge
+	// Tracker is the configured name of the tracker whose search found the item, when one did. It
+	// is not part of the item's identity: a name that has gone falls back to the ticket's host.
+	Tracker string `json:"tracker,omitempty"`
+	Forge   string `json:"forge"` // the code's forge host: github.com
+	Repo    string `json:"repo"`  // owner/name on Forge
 	// Number is the GitHub issue or pull request number when the ticket is one; 0 otherwise.
 	Number int    `json:"number,omitempty"`
 	State  State  `json:"state"`

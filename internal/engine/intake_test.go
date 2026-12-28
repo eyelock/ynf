@@ -1,0 +1,284 @@
+package engine_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/eyelock/ynf/internal/engine"
+	"github.com/eyelock/ynf/internal/event"
+	"github.com/eyelock/ynf/internal/item"
+	"github.com/eyelock/ynf/internal/lease"
+	"github.com/eyelock/ynf/internal/policy"
+	"github.com/eyelock/ynf/internal/tracker"
+
+	"github.com/eyelock/ynf/internal/facts"
+)
+
+// searchTracker is a memTracker that can search.
+type searchTracker struct {
+	memTracker
+	how    tracker.Search
+	jobs   []string
+	looks  []string
+	err    error
+	closed int
+	reads  int
+}
+
+func (s *searchTracker) Get(ctx context.Context, key string) (facts.Ticket, tracker.Text, error) {
+	s.reads++
+	return s.memTracker.Get(ctx, key)
+}
+
+func (s *searchTracker) Searching() tracker.Search { return s.how }
+
+func (s *searchTracker) Search(_ context.Context, repo string) ([]tracker.Job, error) {
+	s.looks = append(s.looks, repo)
+	var out []tracker.Job
+	for _, k := range s.jobs {
+		out = append(out, tracker.Job{Key: k})
+	}
+	return out, s.err
+}
+
+func (s *searchTracker) Close() error { s.closed++; return nil }
+
+// mute takes no write.
+type mute struct{ *searchTracker }
+
+func (mute) Takes() tracker.Takes { return tracker.Takes{} }
+
+const trackerLanes = `version: 1
+defaults: {executor: process}
+lanes:
+  alerts:
+    kind: originate
+    intake: [{tracker: alerts, every: 10m}]
+    labels: {on_claim: {add: [ynf:working]}}
+    run: {runner: command, command: {argv: [gofmt, -w, ./internal/format]}}
+    when: {converged: open_pr}
+`
+
+const alertsHost = "alerts.example.test"
+
+func withTracker(t *testing.T, repos string, tr tracker.Tracker) *harness {
+	t.Helper()
+	h := newHarness(t)
+	h.e.Repos = nil
+	h.e.ConfigRepo = "example-org/factory"
+	setFactory(h, repos, "a")
+	h.f.setFile("example-org/factory", ".agents/factory/lanes.yaml", nil)
+	h.f.lanes = trackerLanes
+	h.e.NewTracker = func(string, map[string]any) (string, tracker.Tracker, error) { return alertsHost, tr, nil }
+	return h
+}
+
+func setFactory(h *harness, repos, site string) {
+	h.f.setFile("example-org/factory", ".agents/factory/factory.yaml", []byte("version: 1\nrepos: "+repos+
+		"\ntrackers:\n  alerts:\n    provider: mcp\n    site: https://"+site+".example.test\n    server: {command: [x]}\n    get: {tool: get}\n    comment: {tool: comment}\n    label: {tool: label}\n    fields: {title: result.t, labels: result.l, status: result.s}\n"))
+}
+
+func alerts(keys ...string) *searchTracker {
+	s := &searchTracker{how: tracker.Search{Can: true}, jobs: keys}
+	s.tickets = map[string]facts.Ticket{}
+	for _, k := range keys {
+		s.tickets[k] = facts.Ticket{Key: k, State: "open"}
+	}
+	return s
+}
+
+func load(t *testing.T, h *harness, key string) (item.Item, error) {
+	t.Helper()
+	it, _, err := lease.Load(context.Background(), h.e.Store, "item/"+alertsHost+"/"+key)
+	return it, err
+}
+
+// TestATrackerIntakeFindsWorkEverySoOften: the tracker's own search supplies a lane's work, the
+// item records which tracker found it, and every is honoured.
+func TestATrackerIntakeFindsWorkEverySoOften(t *testing.T) {
+	ctx := context.Background()
+	s := alerts("A-1")
+	h := withTracker(t, "[o/r]", s)
+	sweep := func(ctx context.Context) {
+		t.Helper()
+		h.e.ResetPolicies()
+		if err := h.e.Sweep(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sweep(ctx)
+	it, err := load(t, h, "A-1")
+	if err != nil || it.State != item.Proposed || it.Tracker != "alerts" || it.Repo != "o/r" || it.Branch != "ynf/a-1" {
+		t.Fatalf("%+v %v", it, err)
+	}
+	if len(s.comments) == 0 || !slices.Contains(s.tickets["A-1"].Labels, "ynf:working") {
+		t.Fatalf("%v %v", s.comments, s.tickets["A-1"].Labels)
+	}
+	// Due at 90% of the interval, unless asked to look now.
+	h.advance(9*time.Minute - time.Second)
+	sweep(ctx)
+	if len(s.looks) != 1 {
+		t.Fatalf("looked before it was due: %v", s.looks)
+	}
+	sweep(engine.LookNow(ctx))
+	h.advance(9 * time.Minute)
+	sweep(ctx)
+	if len(s.looks) != 3 || s.looks[0] != "o/r" {
+		t.Fatalf("%v", s.looks)
+	}
+	// A failed look is not recorded, so the next sweep looks again.
+	h.advance(10 * time.Minute)
+	s.err = errors.New("down")
+	h.e.ResetPolicies()
+	for range 2 {
+		if err := h.e.Sweep(ctx); err == nil {
+			t.Fatal("a failed search should be reported")
+		}
+	}
+	if len(s.looks) != 5 {
+		t.Fatalf("%v", s.looks)
+	}
+	// More pages than are read is not a failure: what was found is good.
+	s.err = tracker.ErrMorePages
+	sweep(ctx)
+	sweep(ctx)
+	if len(s.looks) != 6 {
+		t.Fatalf("%v", s.looks)
+	}
+	// An unchanged tracker keeps its instance; a changed one is closed.
+	if s.closed != 0 {
+		t.Fatal("closed an unchanged tracker")
+	}
+	setFactory(h, "[o/r]", "b")
+	sweep(ctx)
+	if s.closed != 1 {
+		t.Fatalf("closed %d times", s.closed)
+	}
+}
+
+// TestAWriteATrackerCannotTakeIsSkipped: it is recorded as not done, and never made.
+func TestAWriteATrackerCannotTakeIsSkipped(t *testing.T) {
+	ctx := context.Background()
+	s := alerts("A-1")
+	h := withTracker(t, "[o/r]", mute{s})
+	if err := h.e.Sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.comments) != 0 || len(s.tickets["A-1"].Labels) != 0 {
+		t.Fatalf("wrote: %v %v", s.comments, s.tickets["A-1"].Labels)
+	}
+	it, _ := load(t, h, "A-1")
+	log, _ := h.e.Store.Log(ctx, it.Key)
+	var got []string
+	for _, en := range log {
+		var r engine.ActionRecord
+		if en.Kind == "action" && json.Unmarshal(en.Body, &r) == nil && strings.HasPrefix(r.Detail, "skipped") {
+			got = append(got, fmt.Sprintf("%s %v", r.Action, r.OK))
+		}
+	}
+	slices.Sort(got)
+	if strings.Join(got, ",") != "comment false,label false" {
+		t.Fatalf("%v", got)
+	}
+}
+
+// TestATrackerIntakeAcrossRepositories: with more than one repository enrolled, something must
+// say whose a job is.
+func TestATrackerIntakeAcrossRepositories(t *testing.T) {
+	ctx := context.Background()
+	s := alerts("MINE-1", "OTHER-1", "NONE-1", "GONE-1")
+	delete(s.tickets, "GONE-1")
+	h := withTracker(t, "[o/r, o/two]", s)
+	h.f.lanes = trackerLanes
+	f, err := policy.Load([]byte(trackerLanes))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.e.Lanes = []string{"alerts"}
+	err = h.e.Sweep(ctx)
+	if err == nil || !strings.Contains(err.Error(), "{repo} argument, or fields.repo") {
+		t.Fatal(err)
+	}
+	if err := h.e.CheckTrackerIntakes(ctx, f); err == nil {
+		t.Fatal("validate should refuse it")
+	}
+	s.how.NamesRepo = true
+	s.tickets["MINE-1"] = facts.Ticket{Key: "MINE-1", State: "open", Repo: "github.com/o/r"}
+	s.tickets["OTHER-1"] = facts.Ticket{Key: "OTHER-1", State: "open", Repo: "o/elsewhere"}
+	h.e.ResetPolicies()
+	if err := h.e.Sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.e.CheckTrackerIntakes(ctx, f); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := load(t, h, "MINE-1"); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"OTHER-1", "NONE-1", "GONE-1"} {
+		if _, err := load(t, h, k); err == nil {
+			t.Errorf("%s was tracked", k)
+		}
+	}
+}
+
+// TestATrackerIntakeRefusals: what a lane names must be a tracker that can search, and a job
+// needs a usable key.
+func TestATrackerIntakeRefusals(t *testing.T) {
+	ctx := context.Background()
+	for name, c := range map[string]struct {
+		tr    tracker.Tracker
+		lanes string
+		want  string
+	}{
+		"unknown":       {alerts(), strings.Replace(trackerLanes, "tracker: alerts", "tracker: nope", 1), `no tracker is configured as "nope"`},
+		"cannot search": {&memTracker{}, trackerLanes, "cannot search"},
+		"bad key":       {alerts("a key"), trackerLanes, "not a usable key"},
+	} {
+		h := withTracker(t, "[o/r]", c.tr)
+		h.f.lanes = c.lanes
+		if err := h.e.Sweep(ctx); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// TestATrackerNameThatIsGoneFallsBackToTheHost: the item is still read through its host. A
+// webhook also looks at once, whatever every says.
+func TestATrackerNameThatIsGoneFallsBackToTheHost(t *testing.T) {
+	ctx := context.Background()
+	s := alerts("A-1")
+	h := withTracker(t, "[o/r]", s)
+	if err := h.e.Sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.e.HandleGitHubEvent(ctx, "issues", []byte(`{"repository":{"full_name":"o/r"},"issue":{"number":3}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.looks) != 2 {
+		t.Fatalf("a webhook should look at once: %v", s.looks)
+	}
+	it, err := load(t, h, "A-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	it.Tracker = "gone"
+	doc, _ := json.Marshal(it)
+	_, v, _ := h.e.Store.Get(ctx, it.Key)
+	if _, err := h.e.Store.Put(ctx, it.Key, doc, v); err != nil {
+		t.Fatal(err)
+	}
+	reads := s.reads
+	if err := h.e.Handle(ctx, it.Key, event.New(h.e.NewID(), "ynf/test", event.TimerDue, it.Subject(), h.e.Now(), nil)); err != nil {
+		t.Fatal(err)
+	}
+	if s.reads <= reads {
+		t.Fatal("the ticket was not read through the host's tracker")
+	}
+}

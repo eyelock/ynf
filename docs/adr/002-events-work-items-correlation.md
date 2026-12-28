@@ -76,6 +76,10 @@ thing on any ynf instance, and renaming a configured instance orphans nothing. P
 shorthands (`eyelock/ynh#77` for the default GitHub instance, `jira/PLAT-881` for the tracker
 configured as `jira`), which ynf resolves to the host form before anything is stored or recorded.
 
+An item found by a tracker's search also records the tracker's configured name, to choose
+between two trackers on one host. It is not part of the item's identity: when the name is gone,
+the host's tracker is used.
+
 **Ad hoc items** are work started from a prompt rather than a ticket (`ynf start --prompt`,
 ADR-011). The prompt is stored on the item and is the task; there is no ticket to comment on or
 label, so the draft pull request carries the conversation.

@@ -43,6 +43,18 @@ type Config struct {
 	Get     Call `json:"get"`
 	Comment Call `json:"comment"`
 	Label   Call `json:"label"`
+	// Search finds work, and Hits reads its result; both or neither. In Search's arguments {repo}
+	// is replaced inside any string, and a string that is exactly {page} becomes the next page,
+	// and is left out of the first.
+	Search Call `json:"search"`
+	// Hits are CEL: List over the search tool's result, bound to result, Key over one of the
+	// list's hits, bound to hit, and Next, if the tool pages, over result: the next page, or
+	// null or "" after the last.
+	Hits struct {
+		List string `json:"list"`
+		Key  string `json:"key"`
+		Next string `json:"next"`
+	} `json:"hits"`
 	// Fields are CEL over the get tool's result, bound to result: title, body, labels (a list of
 	// strings), status, repo, the repository the ticket says its code goes to, if any, and
 	// comments, the text of each of the ticket's comments, if mapped: it is how a retried step
@@ -74,6 +86,9 @@ type Tracker struct {
 
 	fields     map[string]cel.Program
 	closedWhen cel.Program
+	list       cel.Program
+	hitKey     cel.Program
+	next       cel.Program
 
 	mu      sync.Mutex
 	session *mcp.ClientSession
@@ -132,6 +147,9 @@ func New(c Config) (*Tracker, error) {
 		if t.closedWhen, err = program(env, c.ClosedWhen); err != nil {
 			return nil, fmt.Errorf("closed_when: %w", err)
 		}
+	}
+	if err := t.compileSearch(resultEnv); err != nil {
+		return nil, err
 	}
 	t.connect = t.dial
 	return t, nil
@@ -269,6 +287,9 @@ func fill(v any, vars map[string]any) any {
 	case map[string]any:
 		out := make(map[string]any, len(x))
 		for k, e := range x {
+			if e == pageArg && vars["page"] == nil {
+				continue
+			}
 			out[k] = fill(e, vars)
 		}
 		return out
@@ -279,12 +300,15 @@ func fill(v any, vars map[string]any) any {
 		}
 		return out
 	case string:
+		if x == pageArg {
+			return vars["page"]
+		}
 		for _, list := range []string{"add", "remove", "labels"} {
 			if x == "{"+list+"}" {
 				return vars[list]
 			}
 		}
-		for _, name := range []string{"key", "text"} {
+		for _, name := range []string{"key", "text", "repo"} {
 			if s, ok := vars[name].(string); ok {
 				x = strings.ReplaceAll(x, "{"+name+"}", s)
 			}
@@ -429,7 +453,11 @@ func (t *Tracker) Check(ctx context.Context) error {
 		have[tool.Name] = true
 	}
 	var missing []string
-	for _, c := range []Call{t.cfg.Get, t.cfg.Comment, t.cfg.Label} {
+	calls := []Call{t.cfg.Get, t.cfg.Comment, t.cfg.Label}
+	if t.list != nil {
+		calls = append(calls, t.cfg.Search)
+	}
+	for _, c := range calls {
 		if !have[c.Tool] && !slices.Contains(missing, c.Tool) {
 			missing = append(missing, c.Tool)
 		}

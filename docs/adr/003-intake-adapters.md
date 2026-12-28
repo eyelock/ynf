@@ -29,7 +29,7 @@ ynf needs from every system: an automation rule, a webhook or a scheduled job ca
 | Instruction | told | `ynf start <ref>`, `ynf start --prompt`, `POST /start` on `ynf serve` |
 | Webhook | told | GitHub (github.com and Enterprise Server), JIRA |
 | Topic | told | SQS/SNS, EventBridge, NATS, Pub/Sub, Kafka |
-| Search | looks, scheduled | GitHub issue and pull request search, a tracker's own query where its provider can search |
+| Search | looks, scheduled | GitHub issue and pull request search, a tracker's own query where its provider can search, each no more often than its `every` |
 | Internal | ynf itself | `ynf.run.finished`, `ynf.timer.due`, `ynf.lease.expired` |
 
 An instruction names exactly one item. ynf resolves its reference (ADR-002), reads the ticket,
@@ -42,7 +42,7 @@ tracker that is not a forge (JIRA) works with any forge.
 
 | Port | Operations |
 |---|---|
-| Tracker | `get(key)`: title, body, labels, status and URL; `comment(key, text)`, idempotent per step; `label(key, add, remove)`, idempotent; `search(query)` only where the provider can |
+| Tracker | `get(key)`: title, body, labels, status and URL; `comment(key, text)`, idempotent per step; `label(key, add, remove)`, idempotent; optionally `search(repo)`, returning jobs, each with a stable key and the ids of the signals in it, and which writes it can take |
 | Forge | pull requests (find, open, read state, checks and reviews), comments on them, branches, files at a ref, the default branch, and pull request search for adopt lanes |
 
 ynf writes to both with its own credentials only (ADR-007). Lanes say which labels mean what, for
@@ -55,7 +55,12 @@ adding `ynf:needs-human` on escalation, so ynf hard-codes no label names.
 |---|---|---|
 | `github` | tracker and forge | github.com and GitHub Enterprise Server, by base URL; one client serves both ports |
 | `mcp` | tracker | any tracker with an MCP server: JIRA Cloud and Data Center, Linear and others |
-| `adhoc` | tracker | work started from a prompt: `get` returns the stored prompt; `comment` and `label` do nothing |
+| `adhoc` | tracker | work started from a prompt: `get` returns the stored prompt; it takes no `comment` or `label` |
+
+A lane's tracker intake holds no query: finding, filtering and grouping are the tracker's, and
+`get(key)` stays the source of truth before every decision. A comment or label a tracker cannot
+take is skipped and recorded as not done; `adhoc` takes neither. The `mcp` provider searches with
+a configured `search` tool, read by the CEL `hits` mapping.
 
 The `mcp` provider calls the server's tools directly, one call per operation, with no model
 involved: what it reads is as deterministic and as recordable as a REST call. Configuration names
@@ -146,3 +151,4 @@ snapshot and the next step sees fresh facts.
 ## History
 
 - 2026-10-03: drafted.
+- 2026-12-28: tracker intakes, the optional `search(repo)` and writes a tracker cannot take (ynf #326).

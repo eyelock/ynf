@@ -2,7 +2,7 @@
 
 Take on tickets from a tracker that isn't a forge, such as JIRA Cloud or Data Center, through the
 tracker's MCP server. ynf calls the server's tools itself, with its own credentials and no model:
-reading a ticket, commenting on it and labelling it are plain tool calls.
+reading a ticket, commenting on it, labelling it and searching for tickets are plain tool calls.
 
 ## Declare it
 
@@ -50,6 +50,30 @@ ynf ticket jira/PLAT-881   # read one ticket exactly as start would, without sta
 `ynf trackers` starts the server and lists its tools, so a mistyped tool name shows here rather
 than in the middle of a run. `ynf ticket` shows the title, state, labels and repository the
 `fields` produced: if one is wrong, fix its CEL and run it again.
+
+## Let a lane find the work
+
+Give the tracker a `search` and say how to read its result in `hits`:
+
+```yaml
+    search: { tool: jira_search, args: { jql: 'project = PLAT AND labels = ynf', pageToken: "{page}" } }
+    hits:
+      list: result.issues
+      key: hit.key
+      next: 'has(result.nextPageToken) ? result.nextPageToken : ""'
+```
+
+The query lives here, not in the lane. A lane then names the tracker and how often to look:
+
+```yaml
+intake:
+  - tracker: jira
+    every: 15m
+```
+
+With more than one repository enrolled, the search must say whose work it finds: put `{repo}` in
+one of its arguments, or map `fields.repo`. `ynf lanes validate --repo <owner/name>` checks this,
+and `ynf sweep --now` looks without waiting. See [Intake](../reference/lanes.md#intake).
 
 ## Start work on a ticket
 

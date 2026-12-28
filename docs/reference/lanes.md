@@ -17,7 +17,7 @@ built-in starter or a copy: see [Adding a lane](cli.md#adding-a-lane).
 |---|---|---|
 | `kind` | `originate` (ynf opens the branch and pull request) or `adopt` (someone else's pull request) | both. An adopted pull request is watched until its guard holds, never adopted from a fork or while a draft, and gets ynf's commit pushed on top, never forced; if the author pushes while ynf works, ynf starts again from their new head |
 | `enabled` | `false` switches the lane off: its items are tracked and ignored | yes |
-| `intake` | Where work comes from | `github.search`, run by every sweep; GitHub webhooks (`ynf serve --listen`, `ynf handle`) step tracked items at once and sweep for new ones; `jira.search` and topics are read and skipped |
+| `intake` | Where work comes from: see [Intake](#intake) | `github.search` and `{tracker, every}`; GitHub webhooks (`ynf serve --listen`, `ynf handle`) step tracked items at once and sweep for new ones; `jira.search` and topics are read and skipped |
 | `guards.eligible` | A CEL expression over structured facts; false means ignored | yes |
 | `run.runner` | `command` or `ynh`. Omit it and ynf chooses (ADR-012): `ynh` when the lane has a `ynh` block and ynh is detected on the host, else the lane's `command` block; with neither, the lane is refused with `operator_error` before anything runs. A lane that omits it needs a `ynh` block, a `command` block or both | both. ynh is detected when `ynh version --format json` answers on `PATH` with capabilities 0.9.0 or later, checked once per process, on the host even when the run is in a published image. A lane that names `ynh` never falls back: with no usable ynh where it runs on the host (an image ynf builds, `process`, `inline`) it is refused. The run record says `runner_detected`, the ynh version and the features ynh listed (`runner_features`), and `ynf doctor` shows them; `ynf harness` and `ynf lanes show` say what an unnamed runner resolves to here. On docker, a `ynh` lane runs in an agent image ynf builds from the harness with `ynh image --entrypoint agent` (ynh on PATH; with `--trust` on a ynh that has the trust gate, capabilities 0.11.0 or later, and the image's tag changes with it, so an image baked without the acceptance record is rebuilt once), or `run.image` |
 | `run.executor` | `docker`, `process`, `ecs`, `k8s-job`, `ci-inline` | `docker`; `process` with `--interactive` |
@@ -61,6 +61,39 @@ lanes:
           claude: {env: [ANTHROPIC_API_KEY]}
           codex: {env: [OPENAI_API_KEY]}
 ```
+
+## Intake
+
+Each entry of `intake` is one source of work. A sweep looks at the two kinds below.
+
+```yaml
+intake:
+  - github.search: 'repo:example-org/payments is:issue is:open label:"ynf:lint"'
+    every: 15m
+  - tracker: jira        # a tracker of factory.yaml that can search
+    every: 30m
+```
+
+- **`github.search`** is a search of the repository's forge for issues, or for pull requests in an
+  `adopt` lane.
+- **`tracker`** names a tracker of the configuration repository that has
+  [`search` and `hits`](configuration.md#the-configuration-repository). The lane holds no query:
+  finding, filtering and grouping the work are the tracker's. The item records the tracker's name;
+  if that name is later removed, the tracker declared for the ticket's host is used. The item is
+  still keyed by host and ticket key. An `adopt` lane cannot have one. With more than one
+  repository enrolled, the tracker must say whose each job is: a `{repo}` argument of `search`, or
+  a mapped `fields.repo`. A job whose ticket names another repository is left alone.
+- **`jira.search`** is accepted and skipped, and `ynf lanes validate` says to use `tracker`
+  instead.
+
+**`every`** is how often an intake is looked at. ynf records the last successful look for each
+repository, lane and intake; a failed one is not recorded, so the next sweep tries again. A look
+is due once 90% of the interval has passed, and the first one is immediate. `ynf sweep --now`
+looks whatever `every` says, and so does a GitHub webhook. Changing a `github.search` query or a
+`tracker` name makes it due at once.
+
+A tracker may be unable to take comments or labels. ynf then skips that write and records it in
+the item's log as not done. Work started from a prompt takes neither.
 
 **Defaults.** `defaults.ynh` gives `vendor`, `model` and `effort` to every lane on the ynh runner: one
 with a `run.ynh` block that does not name `runner: command`. For each of the three, a lane's own value

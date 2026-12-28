@@ -216,6 +216,24 @@
           "type": "object",
           "additionalProperties": false,
           "required": [
+            "tracker",
+            "every"
+          ],
+          "properties": {
+            "tracker": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A tracker of the configuration repository that can search. The query is the tracker's, not the lane's."
+            },
+            "every": {
+              "$ref": "#/$defs/duration"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
             "github.search",
             "every"
           ],

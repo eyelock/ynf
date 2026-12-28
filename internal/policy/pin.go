@@ -236,7 +236,7 @@ func (f *File) check() error {
 // laneRuleProblems is every problem check refuses.
 func (f *File) laneRuleProblems() (problems []Problem, errs []error) {
 	problems, errs = f.harnessProblems()
-	for _, rule := range []func() ([]Problem, []error){f.vendorProblems, f.guardProblems} {
+	for _, rule := range []func() ([]Problem, []error){f.vendorProblems, f.guardProblems, f.intakeProblems} {
 		more, moreErrs := rule()
 		problems, errs = append(problems, more...), append(errs, moreErrs...)
 	}
