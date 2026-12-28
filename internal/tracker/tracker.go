@@ -5,6 +5,7 @@ package tracker
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/eyelock/ynf/internal/facts"
 )
@@ -72,6 +73,29 @@ func TakesOf(t Tracker) Takes {
 		return l.Takes()
 	}
 	return Takes{Comments: true, Labels: true}
+}
+
+// DefaultRecheckAfter is how long after a merge a signal may still be there before a new round.
+const DefaultRecheckAfter = 24 * time.Hour
+
+// Completion is when a tracker's work is finished. The zero value is the default: on merge.
+type Completion struct {
+	// Cleared means the work is finished only when the signal goes away.
+	Cleared      bool
+	RecheckAfter time.Duration
+	// ReportsCheckedAt means the tickets say when the signal was last checked.
+	ReportsCheckedAt bool
+}
+
+// Completing is a tracker that says when its work is finished. It is optional.
+type Completing interface{ Completion() Completion }
+
+// CompletionOf is when t's work is finished.
+func CompletionOf(t Tracker) Completion {
+	if c, ok := t.(Completing); ok {
+		return c.Completion()
+	}
+	return Completion{}
 }
 
 // Tracker is the port. Keys are the tracker's own, without the host.

@@ -23,6 +23,13 @@ type Factory struct {
 	Repos       []string                  `yaml:"repos" json:"repos"`
 	Trackers    map[string]map[string]any `yaml:"trackers" json:"trackers,omitempty"`
 	Forges      map[string]map[string]any `yaml:"forges" json:"forges,omitempty"`
+	// Escalations is where a person is told of an escalation a ticket cannot take.
+	Escalations *Escalations `yaml:"escalations" json:"escalations,omitempty"`
+}
+
+// Escalations is where escalation issues are opened.
+type Escalations struct {
+	Repo string `yaml:"repo" json:"repo"`
 }
 
 // LoadFactory validates and reads a factory.yaml.

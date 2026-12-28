@@ -72,6 +72,8 @@ const (
 	CodeUsesAnchors  = "uses_anchors"
 	// CodeIntakeSkipped is an intake ynf accepts and does not look at.
 	CodeIntakeSkipped = "intake_skipped"
+	// CodeEscalationUnreached is a lane whose escalations would reach nobody.
+	CodeEscalationUnreached = "escalation_unreached"
 )
 
 // CodeIncompleteLane is not checked: a lane that lacks settings, without the base file.

@@ -40,6 +40,28 @@ again.
 The tool names and argument names are your server's. Every key is in
 [Configuration](../reference/configuration.md#the-configuration-repository).
 
+A tracker with no `comment` or `label` tool takes none of those writes.
+
+## Finish only when the signal clears
+
+For a source where merging a fix does not prove it worked, such as an alert, add to the tracker:
+
+```yaml
+    done: cleared
+    recheck_after: 24h                        # the default
+    fields:
+      checked_at: result.lastCheckedAt        # optional, beside the other fields
+    closed_when: 'status == "resolved"'
+```
+
+The item then waits in `merged` until the ticket is closed or gone, and a signal still there
+starts another round: see [When work is done](../reference/lanes.md#when-work-is-done). If the
+tracker takes no comments, name a private repository in `factory.yaml`, where ynf tells a person:
+
+```yaml
+escalations: { repo: example-org/factory-escalations }   # make it private
+```
+
 ## Check it
 
 ```bash

@@ -31,7 +31,15 @@ intake ─► ready ─► running ─► proposed ─► in_review ─► done
   │         └─retry───┤           ├─ci_failed──┤─changes_requested─► ready (with feedback)
   │                   ├─► escalated   (tamper, operator_error, attempts cap, signature cap)
   └─► ignored         └─► quarantined
+
+in_review ─► merged ─► done                       (a tracker done when the signal clears)
+               ├─► a new round, once, if the signal is still there
+               └─► escalated, after the second merged fix that did not clear it
 ```
+
+The decider stays pure here: the merge time, the tracker's `recheck_after` and the ticket's
+`checked_at` are facts recorded with each decision, and starting a round is an action,
+`new_round`.
 
 **A changes request is acted on once.** A reviewer's request stands after a fix is pushed, so
 the item records when the newest one it acted on was submitted, and only a newer one takes the
@@ -223,4 +231,5 @@ environment.
 ## History
 
 - 2026-10-03: drafted.
+- 2026-12-28: the `merged` state and `new_round` (ynf #328).
 - 2026-12-28: a changes request is acted on once, not again after every fix (ynf #352).

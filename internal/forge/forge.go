@@ -141,3 +141,18 @@ type WorkflowReader interface {
 type RequiredReader interface {
 	RequiredChecks(ctx context.Context, repo, branch string) Required
 }
+
+// IssueAccess is whether ynf can open issues in a repository, and who sees them.
+type IssueAccess struct {
+	Public bool
+	// Refused says why issues cannot be opened; empty when they can, as far as the forge says.
+	Refused string
+}
+
+// Escalator is a forge that can tell a person by opening an issue. It is optional.
+type Escalator interface {
+	// OpenIssueOnce opens an issue unless one holding marker is already there, and returns its
+	// number.
+	OpenIssueOnce(ctx context.Context, repo, marker, title, body string) (int, error)
+	IssueAccess(ctx context.Context, repo string) (IssueAccess, error)
+}

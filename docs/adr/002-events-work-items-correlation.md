@@ -81,6 +81,11 @@ An item found by a tracker's search also records the tracker's configured name, 
 between two trackers on one host. It is not part of the item's identity: when the name is gone,
 the host's tracker is used.
 
+**Rounds.** A tracker done when the signal clears (ADR-003) can need more than one item for one
+ticket: the first has the key above, and each later one `<key>/round-<n>`, with its own branch
+(`ynf/<key>-round-<n>`). A round is a create-only write, so it is made once. Earlier items keep
+their keys, branches and history.
+
 **Ad hoc items** are work started from a prompt rather than a ticket (`ynf start --prompt`,
 ADR-011). The prompt is stored on the item and is the task; there is no ticket to comment on or
 label, so the draft pull request carries the conversation.
@@ -149,4 +154,5 @@ counts and identities, never free text. Text reaches the agent only as quoted ta
 ## History
 
 - 2026-10-03: drafted.
+- 2026-12-28: rounds (ynf #328).
 - 2026-12-28: the item records the newest changes request it has acted on (ynf #352).

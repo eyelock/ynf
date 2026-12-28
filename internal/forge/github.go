@@ -144,6 +144,9 @@ func (g *GitHub) PullRequest(ctx context.Context, repo string, number int) (*fac
 		Fork:    pr.GetHead().GetRepo().GetFullName() != pr.GetBase().GetRepo().GetFullName(),
 		HeadSHA: pr.GetHead().GetSHA(), HeadRef: pr.GetHead().GetRef(),
 	}
+	if at := pr.GetMergedAt(); !at.IsZero() {
+		p.MergedAt = &at.Time
+	}
 	var (
 		req                             Required
 		runs                            []*github.CheckRun

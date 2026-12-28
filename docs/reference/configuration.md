@@ -171,6 +171,10 @@ always read at its root, from its default branch. The factory folder holds:
 
 - `factory.yaml`, validated against [`docs/schema/factory.schema.json`](../schema/factory.schema.json):
   `version: 1`, the enrolled `repos`, and the `trackers` and `forges` the factory works with.
+  `escalations: {repo: <owner/name>}` names the repository where ynf opens an issue to tell a
+  person of an escalation that a ticket cannot take ([Telling a person](lanes.md#telling-a-person));
+  make it private. `ynf doctor` warns when it is public, or archived, or has issues switched off,
+  or cannot be read; it cannot tell whether the token may write issues.
   It may also give a `title` and a `description`, both text, which name the factory for a tool to
   show (`ynf factory show --file` reports them, and [`factory edit` and `factory init`](cli.md#creating-and-editing-a-factory) set them). ynf does not act on them, and a file without them
   behaves the same.
@@ -181,7 +185,7 @@ always read at its root, from its default branch. The factory folder holds:
   A tracker that is not a forge, such as JIRA Cloud or Data Center, is declared by name with
   `provider: mcp`: its `site`, its MCP `server` (a `command` started with only PATH, HOME and
   the variables in its `env`, or a `url` with a `token_env` bearer token), the tool and arguments
-  for `get`, `comment` and `label`, CEL `fields` that read the get tool's result (`title`,
+  for `get`, and for `comment` and `label` where the tracker takes those writes, CEL `fields` that read the get tool's result (`title`,
   `body`, `labels`, `status`, `repo` when the ticket names its repository in a structured
   field, and `comments`, a list of the text of each of the ticket's comments), and `closed_when`. ynf calls the tools directly, with no model, using its own
   credentials. A reference may use the tracker's name, `jira/PLAT-881`; the item is stored by the
@@ -196,6 +200,10 @@ always read at its root, from its default branch. The factory folder holds:
   it is enrolled, and a string that is exactly `{page}` by the next page; that argument is left
   out of the first call. `next` and `{page}` go together. At most 10 pages are read, and ynf warns
   when there are more. `get` is still read before every decision.
+  `done` is `merged` (the default) or `cleared`: see [When work is done](lanes.md#when-work-is-done).
+  With `cleared`, `recheck_after` (a duration, default `24h`) is how long after a merge the ticket
+  may stay open before a new round, and `fields.checked_at`, an RFC 3339 time or null, says when
+  the signal was last checked, so a new round also waits for a check later than the merge.
   These are declared only here: they carry credentials and decide which repositories ynf
   touches, so a target repository can never declare or change them.
 - `lanes.yaml`, optional: lanes and defaults for every enrolled repository. A target repository's

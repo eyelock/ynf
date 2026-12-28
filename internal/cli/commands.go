@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -122,6 +123,28 @@ func (a *app) doctor(ctx context.Context) error {
 						add(name, false, fmt.Sprintf("not readable on %s, so every check gates a pull request: %s", rp.Branch, rp.Detail))
 						unreadable[name] = true
 					}
+				}
+			}
+			if repo, problem, err := a.eng.EscalationCheck(ctx); err != nil {
+				add("escalations", false, err.Error())
+			} else if repo != "" {
+				name := "escalations " + repo
+				add(name, problem == "", cmp.Or(problem, "private, and it takes issues"))
+				unreadable[name] = true // a warning, not a failure
+			}
+			for _, r := range enrolled {
+				rp, err := a.eng.Policy(ctx, r)
+				if err != nil {
+					continue // its lanes line says why
+				}
+				notes, err := a.eng.EscalationNotes(ctx, rp.File)
+				for _, n := range notes {
+					name := "escalations " + r
+					add(name, false, n.Message)
+					unreadable[name] = true
+				}
+				if err != nil {
+					add("escalations", false, err.Error())
 				}
 			}
 			if conns, err := a.eng.Connections(ctx); err != nil {
@@ -719,7 +742,11 @@ func (a *app) validateMerged(ctx context.Context, repo, file string, doc []byte)
 	if err := e.CheckTrackerIntakes(ctx, rp.File); err != nil {
 		return withCode(ExitPolicy, err)
 	}
-	notes := rp.File.Notes()
+	unreached, err := e.EscalationNotes(ctx, rp.File)
+	if err != nil {
+		return withCode(ExitPolicy, err)
+	}
+	notes := append(rp.File.Notes(), unreached...)
 	out["notes"] = notes
 	text += noteLines(notes)
 	return a.out(out, text)

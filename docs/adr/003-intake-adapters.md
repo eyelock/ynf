@@ -49,6 +49,13 @@ ynf writes to both with its own credentials only (ADR-007). Lanes say which labe
 example adding `ynf:working` when an item is claimed and removing the label that triggered it, or
 adding `ynf:needs-human` on escalation, so ynf hard-codes no label names.
 
+**When work is finished** is the tracker's to say: `done: merged`, the default, or `cleared`,
+where a merge leaves the item waiting until the ticket is closed or gone, and a signal still there
+after `recheck_after` (and a later check, where `checked_at` is reported) starts a new round
+(ADR-002, ADR-006). A source that takes no comments is told of an escalation on the pull request,
+or, before there is one, by one issue per item in the factory's `escalations` repository, holding
+the item, the lane and a link and nothing of the signal.
+
 **Providers:**
 
 | Provider | Port | Covers |
@@ -152,3 +159,4 @@ snapshot and the next step sees fresh facts.
 
 - 2026-10-03: drafted.
 - 2026-12-28: tracker intakes, the optional `search(repo)` and writes a tracker cannot take (ynf #326).
+- 2026-12-28: `done: cleared`, rounds and escalation issues (ynf #328).

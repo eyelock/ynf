@@ -253,10 +253,10 @@ func (e *Engine) statsOf(ctx context.Context, items []item.Item) ([]Stats, error
 		s.States[string(it.State)]++
 		if it.PR > 0 || it.Kind == "adopt" {
 			s.Proposed++
-			switch it.State {
-			case item.Done:
+			switch {
+			case merged(it):
 				s.Merged++
-			case item.Closed:
+			case it.State == item.Closed:
 				s.Rejected++
 			}
 		}
@@ -285,6 +285,10 @@ func (e *Engine) statsOf(ctx context.Context, items []item.Item) ([]Stats, error
 	}
 	return out, nil
 }
+
+// merged reports whether an item's fix merged: it is done, or its merge is still to clear the
+// signal, or did not.
+func merged(it item.Item) bool { return it.State == item.Done || it.MergedAt != nil }
 
 // checkStops pauses a lane whose yield has fallen below its floor over enough decided proposals
 // (ADR-010). Below the minimum sample there is not enough data to say either way.
@@ -365,10 +369,10 @@ func (e *Engine) addModelStats(ctx context.Context, s *Stats, it item.Item) erro
 	}
 	if last != nil && (it.PR > 0 || it.Kind == "adopt") {
 		last.Proposed++
-		switch it.State {
-		case item.Done:
+		switch {
+		case merged(it):
 			last.Merged++
-		case item.Closed:
+		case it.State == item.Closed:
 			last.Rejected++
 		}
 	}

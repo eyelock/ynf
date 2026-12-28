@@ -10,6 +10,18 @@ type Facts struct {
 	Ticket *Ticket `json:"ticket,omitempty"`
 	PR     *PR     `json:"pr,omitempty"`
 	Lane   *Lane   `json:"lane,omitempty"`
+	// Done is set when the item's tracker is done only when the signal clears; nil means a merge
+	// finishes the work.
+	Done *Done `json:"done,omitempty"`
+}
+
+// Done is how a tracker that waits for the signal to clear is configured.
+type Done struct {
+	// RecheckAfter is how long after a merge a signal still there starts a new round.
+	RecheckAfter time.Duration `json:"recheck_after"`
+	// ReportsCheckedAt means the tracker says when the signal was last checked, so a new round also
+	// waits for a check later than the merge.
+	ReportsCheckedAt bool `json:"reports_checked_at,omitempty"`
 }
 
 // Lane is the lane's own state: whether a human or a stop condition paused it, and how many of its
@@ -29,18 +41,22 @@ type Ticket struct {
 	Repo   string   `json:"repo,omitempty"`
 	State  string   `json:"state"` // open, closed
 	Labels []string `json:"labels"`
+	// CheckedAt is when the tracker last checked for the signal, if it says.
+	CheckedAt *time.Time `json:"checked_at,omitempty"`
 }
 
 // PR is a pull request's structured state.
 type PR struct {
-	Number  int     `json:"number"`
-	State   string  `json:"state"` // open, closed
-	Merged  bool    `json:"merged"`
-	Draft   bool    `json:"draft"`
-	Fork    bool    `json:"fork"`
-	HeadSHA string  `json:"head_sha"`
-	HeadRef string  `json:"head_ref"`
-	Checks  []Check `json:"checks"`
+	Number int    `json:"number"`
+	State  string `json:"state"` // open, closed
+	Merged bool   `json:"merged"`
+	// MergedAt is when it merged, if the forge says.
+	MergedAt *time.Time `json:"merged_at,omitempty"`
+	Draft    bool       `json:"draft"`
+	Fork     bool       `json:"fork"`
+	HeadSHA  string     `json:"head_sha"`
+	HeadRef  string     `json:"head_ref"`
+	Checks   []Check    `json:"checks"`
 	// RequiredUnknown is true when neither branch protection nor the rulesets could be read, so
 	// no check is marked required and every check gates (CIState).
 	RequiredUnknown  bool `json:"required_unknown,omitempty"`
