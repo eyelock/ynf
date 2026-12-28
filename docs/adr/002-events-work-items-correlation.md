@@ -57,7 +57,8 @@ what a step's span links to, so an item's history can be followed across steps (
 | Code | where the change goes: a forge instance, a repository, and once there is one, the branch and pull request | `{host: github.com, repo: eyelock/ynh, pr: 412}` |
 
 It also holds the lane, the state (ADR-006), counters (attempts, per-signature failure counts),
-the current lease (ADR-005) and links to its runs. The decider works on facts, not on which
+when the newest changes request it has acted on was submitted (ADR-006), the current lease
+(ADR-005) and links to its runs. The decider works on facts, not on which
 systems these are, so it never changes when a tracker or forge is added.
 
 **Item keys are the system's own host and the tracker's own key**, never a name from
@@ -144,3 +145,4 @@ counts and identities, never free text. Text reaches the agent only as quoted ta
 ## History
 
 - 2026-10-03: drafted.
+- 2026-12-28: the item records the newest changes request it has acted on (ynf #352).
