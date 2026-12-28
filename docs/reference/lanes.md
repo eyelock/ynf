@@ -95,7 +95,44 @@ has looked two minutes or more after the webhook. Changing a `github.search` que
 `tracker` name makes it due at once.
 
 A tracker may be unable to take comments or labels. ynf then skips that write and records it in
-the item's log as not done. Work started from a prompt takes neither.
+the item's log as not done. Work started from a prompt takes neither. An escalation or quarantine
+is not dropped: see [Telling a person](#telling-a-person).
+
+## When work is done
+
+A tracker's [`done`](configuration.md#the-configuration-repository) says when its work is
+finished. With `merged`, the default, the item is `done` when its pull request merges, and a
+search that finds its ticket again does nothing.
+
+With `cleared`, the work is finished only when the signal goes away, which ynf reads as the
+ticket being closed (`closed_when`) or gone:
+
+1. A merge moves the item to `merged`, waiting for the signal to clear. It counts as settled for
+   `sweep --until-settled` and as merged in stats.
+2. Signal gone: the item is `done`.
+3. Still there once `recheck_after` (default `24h`) has passed since the merge, and, for a
+   tracker that maps `fields.checked_at`, after a check later than the merge: a new round. It is a
+   new item, `<key>/round-2`, with its own branch (`ynf/plat-881-round-2`), told which pull
+   request did not clear the signal, and made once. The first item stays `merged`, with its
+   history.
+4. After two merged fixes that did not clear it, the item is `escalated`.
+
+A search that finds a job which already has an item looks at its latest round:
+
+| Latest round | What the search does |
+|---|---|
+| In progress, `merged`, `escalated`, `quarantined` or `ignored` | Nothing |
+| `done`, or closed because the signal cleared before a pull request | A new round, when the ticket reads as open |
+| Pull request closed unmerged | Nothing, unless the job has a signal that item never saw. An `mcp` tracker's jobs carry no signals, so never |
+
+## Telling a person
+
+Where a ticket takes no comments, an escalation or quarantine goes to the pull request, as a
+comment, once there is one. Before that, ynf opens one issue per item in the repository the
+factory names in [`escalations`](configuration.md#the-configuration-repository), holding only the
+item, the lane and a link to the ticket. Nothing of the signal or the reason is written there.
+Make that repository private. With no `escalations`, the escalation is recorded as not told;
+`ynf lanes validate --repo` and `ynf doctor` warn of it.
 
 **Defaults.** `defaults.ynh` gives `vendor`, `model` and `effort` to every lane on the ynh runner: one
 with a `run.ynh` block that does not name `runner: command`. For each of the three, a lane's own value

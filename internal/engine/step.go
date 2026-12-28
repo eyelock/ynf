@@ -398,7 +398,7 @@ func noCI(it item.Item, f facts.Facts, now time.Time) *item.NoCI {
 // the item takes it. This rides the save every decision already makes, so it costs no write. A
 // settled item that is only being told something keeps the reason it was settled for.
 func latestReason(it item.Item, d decide.Decision) string {
-	if d.Reason == "" || d.Item.State == it.State && it.State.Settled() && it.State != item.InReview {
+	if d.Reason == "" || d.Item.State == it.State && it.State.Settled() && it.State != item.InReview && it.State != item.Merged {
 		return d.Item.Reason
 	}
 	return d.Reason
@@ -445,6 +445,7 @@ func (s *step) probe(it item.Item) (facts.Facts, error) {
 		return f, err
 	}
 	f.Ticket, s.text = &t, text
+	f.Done = s.e.doneRule(it)
 	if f.Lane, err = s.e.laneFacts(s.ctx, s.e.repoOf(it), it.Lane); err != nil {
 		return f, err
 	}
@@ -473,10 +474,16 @@ func (s *step) act(a decide.Action, it item.Item, rp *RepoPolicy, lane policy.La
 	case decide.PushCommit:
 		ev := s.pushCommit(it, lane)
 		return &ev, nil
+	case decide.NewRound:
+		ev := s.newRound(it)
+		return &ev, nil
 	case decide.Escalate, decide.Quarantine, decide.Comment, decide.Close:
 		verb := map[string]string{decide.Escalate: "escalated this", decide.Quarantine: "quarantined this", decide.Comment: "notes", decide.Close: "closed this"}[a.Kind]
 		body := fmt.Sprintf("**ynf** %s: %s\n\nLane `%s`, step `%s`.", verb, a.Reason, lane.Name, s.id)
 		err := s.comment(it, marker(s.id, a.Kind), body)
+		if errors.Is(err, errNoComments) && (a.Kind == decide.Escalate || a.Kind == decide.Quarantine) {
+			err = s.tellAPerson(it, lane, marker(s.id, a.Kind), body)
+		}
 		s.e.log().Info("action", "item", it.Key, "action", a.Kind, "ok", err == nil, "reason", oneLine(a.Reason, 200))
 		s.recordAction(it.Key, ActionRecord{Action: a.Kind, OK: err == nil, Detail: errString(err)})
 		if err != nil {

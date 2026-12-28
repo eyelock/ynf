@@ -16,11 +16,13 @@ type State string
 
 // States, in the order an originated item usually moves through them.
 const (
-	Intake      State = "intake"
-	Ready       State = "ready"
-	Running     State = "running"
-	Proposed    State = "proposed"  // pull request open, waiting on CI
-	InReview    State = "in_review" // CI green, waiting on a human
+	Intake   State = "intake"
+	Ready    State = "ready"
+	Running  State = "running"
+	Proposed State = "proposed"  // pull request open, waiting on CI
+	InReview State = "in_review" // CI green, waiting on a human
+	// Merged is a merged fix whose tracker is done only when the signal clears: waiting for that.
+	Merged      State = "merged"
 	Done        State = "done"      // merged
 	Closed      State = "closed"    // ticket or pull request closed without merging
 	Escalated   State = "escalated" // a human must decide
@@ -31,7 +33,7 @@ const (
 // Settled reports whether ynf has nothing more to do without a human or an outside change.
 func (s State) Settled() bool {
 	switch s {
-	case InReview, Done, Closed, Escalated, Quarantined, Ignored:
+	case InReview, Merged, Done, Closed, Escalated, Quarantined, Ignored:
 		return true
 	}
 	return false
@@ -71,8 +73,21 @@ type Item struct {
 	Counters map[string]int `json:"counters,omitempty"`
 	LastRun  *Run           `json:"last_run,omitempty"`
 	Feedback string         `json:"feedback,omitempty"` // what the next run is told, e.g. CI output
-	NextDue  *time.Time     `json:"next_due,omitempty"`
-	Lease    *Lease         `json:"lease,omitempty"`
+	// The rest serves trackers that are done only when the signal clears.
+	// Round counts the items made for one job: 0 is the first, 2 and up the later ones.
+	Round int `json:"round,omitempty"`
+	// Uncleared is how many merged fixes, in rounds before this one, did not clear the signal.
+	Uncleared int `json:"uncleared,omitempty"`
+	// MergedAt is when the pull request merged, kept while the signal is what finishes the work.
+	MergedAt *time.Time `json:"merged_at,omitempty"`
+	// Cleared means the item finished because the signal went away with no merge of ynf's.
+	Cleared bool `json:"cleared,omitempty"`
+	// Signals are the ids of the signals the job held when the item was made.
+	Signals []string `json:"signals,omitempty"`
+	// NextRound is the key of the round made because this one's merge did not clear the signal.
+	NextRound string     `json:"next_round,omitempty"`
+	NextDue   *time.Time `json:"next_due,omitempty"`
+	Lease     *Lease     `json:"lease,omitempty"`
 	// Trace is where the item's history can be followed in telemetry (ynr ADR-002).
 	Trace   *Trace    `json:"trace,omitempty"`
 	Created time.Time `json:"created"`
@@ -170,10 +185,36 @@ func (it Item) Subject() string { return it.Ticket.String() }
 // Ref is how people name the item: github.com/eyelock/ynh#77.
 func (it Item) Ref() string { return it.Ticket.String() }
 
+// RoundKey is the store key of a job's nth item: its first item's key, then <key>/round-2 and on.
+func RoundKey(first string, n int) string {
+	if n < 2 {
+		return first
+	}
+	return fmt.Sprintf("%s/round-%d", first, n)
+}
+
+// NextRoundKey is the key of the item that follows this one.
+func (it Item) NextRoundKey() string {
+	n := max(it.Round, 1)
+	first := it.Key
+	if n > 1 {
+		first = strings.TrimSuffix(it.Key, fmt.Sprintf("/round-%d", n))
+	}
+	return RoundKey(first, n+1)
+}
+
 // BranchName is the deterministic branch ynf uses for an originated item (ADR-005: idempotent side
 // effects): ynf/issue-77 for a GitHub issue, ynf/plat-881 for a key from elsewhere, and
-// ynf/adhoc-<the id's last 8> for work started from a prompt.
+// ynf/adhoc-<the id's last 8> for work started from a prompt. A later round has its own:
+// ynf/plat-881-round-2.
 func (it Item) BranchName() string {
+	if it.Round > 1 {
+		return fmt.Sprintf("%s-round-%d", it.firstBranch(), it.Round)
+	}
+	return it.firstBranch()
+}
+
+func (it Item) firstBranch() string {
 	if _, n, ok := githubIssue(it.Ticket.Key); ok {
 		return fmt.Sprintf("ynf/issue-%d", n)
 	}

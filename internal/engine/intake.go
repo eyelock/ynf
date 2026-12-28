@@ -247,7 +247,10 @@ func (e *Engine) trackJob(ctx context.Context, repo string, lane policy.Lane, na
 	key := item.Key(ref)
 	switch it, _, err := lease.Load(ctx, e.Store, key); {
 	case err == nil:
-		return it.Lane == lane.Name && e.repoOf(it) == repo, nil
+		if it.Lane != lane.Name || e.repoOf(it) != repo {
+			return false, nil
+		}
+		return true, e.foundAgain(ctx, lane, it, j)
 	case !errors.Is(err, store.ErrNotFound):
 		return false, err
 	}
@@ -269,7 +272,7 @@ func (e *Engine) trackJob(ctx context.Context, repo string, lane policy.Lane, na
 	forgeHost, repoName := e.splitRepo(repo)
 	now := e.Now()
 	it := item.Item{
-		Key: key, Kind: lane.Kind, Lane: lane.Name, Ticket: ref, Tracker: name,
+		Key: key, Kind: lane.Kind, Lane: lane.Name, Ticket: ref, Tracker: name, Signals: j.Signals,
 		Forge: forgeHost, Repo: repoName, State: item.Intake, Created: now, Updated: now,
 	}
 	switch err := lease.Create(ctx, e.Store, it); {

@@ -20,6 +20,7 @@ const (
 	Run        = "run"         // start the lane's runner on a fresh worktree
 	OpenPR     = "open_pr"     // diff gate, commit with trailers, push, open or update the pull request
 	PushCommit = "push_commit" // adopted items: diff gate, commit, push to the pull request's branch, never forced
+	NewRound   = "new_round"   // a merged fix did not clear the signal: make the job's next item
 	Escalate   = "escalate"    // tell a human, on the ticket
 	Quarantine = "quarantine"  // tell a human the item was taken out of rotation
 	Comment    = "comment"
@@ -81,6 +82,7 @@ func (d *decider) decide() {
 		return
 	}
 	if t := f.Ticket; t != nil && t.State == "closed" && it.PR == 0 && !it.State.Final() {
+		it.Cleared = f.Done != nil
 		d.to(item.Closed, "ticket closed")
 		return
 	}
@@ -120,6 +122,9 @@ func (d *decider) decide() {
 
 	case item.Proposed, item.InReview:
 		d.proposed()
+
+	case item.Merged:
+		d.merged()
 
 	case item.Escalated, item.Quarantined, item.Done, item.Closed, item.Ignored:
 		d.reason = fmt.Sprintf("%s: nothing to do without a human (%s)", it.State, ev.Type)
@@ -218,7 +223,7 @@ func (d *decider) running() {
 			it.Branch = ev.Str("branch")
 		}
 		it.PRHead = ev.Str("head")
-		it.Feedback = ""
+		it.Feedback, it.MergedAt = "", nil
 		d.to(item.Proposed, "proposed as #%d", it.PR)
 		d.wake(d.in.Poll.CI)
 
@@ -243,7 +248,17 @@ func (d *decider) proposed() {
 		d.escalate("pull request #%d is gone", it.PR)
 		return
 	case pr.Merged:
-		d.to(item.Done, "#%d merged", pr.Number)
+		if d.in.Facts.Done == nil {
+			d.to(item.Done, "#%d merged", pr.Number)
+			return
+		}
+		at := d.now
+		if pr.MergedAt != nil {
+			at = *pr.MergedAt
+		}
+		it.MergedAt = &at
+		d.to(item.Merged, "#%d merged; waiting for the signal to clear", pr.Number)
+		d.wake(0)
 		return
 	case pr.State == "closed":
 		d.to(item.Closed, "#%d closed without merging", pr.Number)
@@ -286,6 +301,57 @@ func (d *decider) proposed() {
 			it.CICountedSHA = pr.HeadSHA
 		}
 		d.react("ci_failed", Escalate, "CI failed on the pull request: "+strings.Join(pr.Failed(), ", "))
+	}
+}
+
+// uncleared is how many merged fixes may leave the signal in place before a human is asked.
+const uncleared = 2
+
+// merged waits for a merged fix to clear the signal. Once it has had recheck_after, and a check
+// later than the merge where the tracker reports checks, a signal still there starts a new round,
+// or, after the second merged fix that did not clear it, asks a human.
+func (d *decider) merged() {
+	it, f, ev := &d.it, d.in.Facts, d.in.Event
+	if ev.Type == event.ActionDone && ev.Str("action") == NewRound {
+		if !ev.Bool("ok") {
+			d.reason = fmt.Sprintf("#%d: could not start a new round: %s", it.PR, ev.Str("reason"))
+			d.wake(d.in.Poll.Review)
+			return
+		}
+		it.NextRound = ev.Str("key")
+		d.to(item.Merged, "#%d merged but did not clear the signal; a new round has started", it.PR)
+		it.NextDue = nil
+		return
+	}
+	if it.NextRound != "" {
+		d.reason = fmt.Sprintf("#%d: a later round has the work", it.PR)
+		it.NextDue = nil
+		return
+	}
+	t := f.Ticket
+	if f.Done == nil || t != nil && t.State == "closed" {
+		d.to(item.Done, "#%d merged and the signal cleared", it.PR)
+		return
+	}
+	at := d.now
+	if it.MergedAt != nil {
+		at = *it.MergedAt
+	}
+	it.MergedAt = &at
+	left := at.Add(f.Done.RecheckAfter).Sub(d.now)
+	switch {
+	case left > 0:
+		d.reason = fmt.Sprintf("#%d merged; waiting for the signal to clear", it.PR)
+		d.wake(min(left, d.in.Poll.Review))
+	case f.Done.ReportsCheckedAt && (t == nil || t.CheckedAt == nil || !t.CheckedAt.After(at)):
+		d.reason = fmt.Sprintf("#%d merged; waiting for a check later than the merge", it.PR)
+		d.wake(d.in.Poll.Review)
+	case it.Uncleared+1 >= uncleared:
+		d.escalate("%d merged fixes did not clear the signal, the last #%d", it.Uncleared+1, it.PR)
+	default:
+		d.reason = fmt.Sprintf("#%d merged but did not clear the signal; starting a new round", it.PR)
+		d.actions = append(d.actions, Action{Kind: NewRound})
+		d.wake(d.in.Poll.Review)
 	}
 }
 

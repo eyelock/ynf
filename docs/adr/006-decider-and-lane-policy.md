@@ -31,7 +31,15 @@ intake ─► ready ─► running ─► proposed ─► in_review ─► done
   │         └─retry───┤           ├─ci_failed──┤─changes_requested─► ready (with feedback)
   │                   ├─► escalated   (tamper, operator_error, attempts cap, signature cap)
   └─► ignored         └─► quarantined
+
+in_review ─► merged ─► done                       (a tracker done when the signal clears)
+               ├─► a new round, once, if the signal is still there
+               └─► escalated, after the second merged fix that did not clear it
 ```
+
+The decider stays pure here: the merge time, the tracker's `recheck_after` and the ticket's
+`checked_at` are facts recorded with each decision, and starting a round is an action,
+`new_round`.
 
 **The action vocabulary.** Internally the decider emits `run`, `resume_with_feedback`, `open_pr`,
 `push_commit` (an adopted item's branch), `comment`, `label`, `transition_ticket`,
@@ -219,3 +227,4 @@ environment.
 ## History
 
 - 2026-10-03: drafted.
+- 2026-12-28: the `merged` state and `new_round` (ynf #328).

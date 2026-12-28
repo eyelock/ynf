@@ -45,8 +45,6 @@
           "site",
           "server",
           "get",
-          "comment",
-          "label",
           "fields"
         ],
         "dependentRequired": {
@@ -103,10 +101,24 @@
             "$ref": "#/$defs/call"
           },
           "comment": {
-            "$ref": "#/$defs/call"
+            "$ref": "#/$defs/call",
+            "description": "The tool that comments on a ticket. Without it the tracker takes no comments, and an escalation before there is a pull request goes to the escalations repository."
           },
           "label": {
-            "$ref": "#/$defs/call"
+            "$ref": "#/$defs/call",
+            "description": "The tool that labels a ticket. Without it the tracker takes no labels."
+          },
+          "done": {
+            "enum": [
+              "merged",
+              "cleared"
+            ],
+            "description": "When the work is finished: merged (the default), when the pull request merges; cleared, when after the merge the ticket is closed or gone."
+          },
+          "recheck_after": {
+            "type": "string",
+            "pattern": "^([0-9]+d|([0-9]+(\\.[0-9]+)?(ms|s|m|h))+)$",
+            "description": "With done: cleared, how long after a merge the ticket may stay open before a new round; default 24h."
           },
           "search": {
             "$ref": "#/$defs/call",
@@ -162,6 +174,10 @@
                 "type": "string",
                 "description": "The repository the ticket names for its code, from a structured field (a label, a component, a custom field), never its text. When set, it must agree with where the code is sent."
               },
+              "checked_at": {
+                "type": "string",
+                "description": "With done: cleared, when the signal was last checked, as an RFC 3339 time or null. A new round then also waits for a check later than the merge."
+              },
               "comments": {
                 "type": "string",
                 "description": "A list of strings: the text of each of the ticket's comments. When set, ynf posts a comment only if none already contains its marker, so a retried step never comments twice. Without it ynf cannot tell, and may comment twice."
@@ -172,6 +188,21 @@
             "type": "string",
             "description": "CEL over status and labels: true means the ticket is closed."
           }
+        }
+      }
+    },
+    "escalations": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repo"
+      ],
+      "description": "Where a person is told of an escalation that a ticket cannot take: one issue per item, holding the item, the lane and a link. Make the repository private.",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "pattern": "^([A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+/)?[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$",
+          "description": "host/owner/name, or owner/name on the default forge."
         }
       }
     },

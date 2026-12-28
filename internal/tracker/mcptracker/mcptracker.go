@@ -17,10 +17,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"cel.dev/cel-go/cel"
 	"cel.dev/cel-go/common/types"
 	"github.com/eyelock/ynf/internal/facts"
+	"github.com/eyelock/ynf/internal/policy"
 	"github.com/eyelock/ynf/internal/telemetry"
 	"github.com/eyelock/ynf/internal/tracker"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -43,6 +45,10 @@ type Config struct {
 	Get     Call `json:"get"`
 	Comment Call `json:"comment"`
 	Label   Call `json:"label"`
+	// Done is when the work is finished: merged (the default) or cleared, when the ticket closes
+	// or is gone. RecheckAfter is how long after a merge it may stay open (default 24h).
+	Done         string `json:"done"`
+	RecheckAfter string `json:"recheck_after"`
 	// Search finds work, and Hits reads its result; both or neither. In Search's arguments {repo}
 	// is replaced inside any string, and a string that is exactly {page} becomes the next page,
 	// and is left out of the first.
@@ -66,6 +72,8 @@ type Config struct {
 		Status   string `json:"status"`
 		Repo     string `json:"repo"`
 		Comments string `json:"comments"`
+		// CheckedAt is when the signal was last checked, as an RFC 3339 time, or null.
+		CheckedAt string `json:"checked_at"`
 	} `json:"fields"`
 	// ClosedWhen is CEL over status and labels; true means the ticket is closed.
 	ClosedWhen string `json:"closed_when"`
@@ -89,6 +97,8 @@ type Tracker struct {
 	list       cel.Program
 	hitKey     cel.Program
 	next       cel.Program
+
+	completion tracker.Completion
 
 	mu      sync.Mutex
 	session *mcp.ClientSession
@@ -118,20 +128,23 @@ func New(c Config) (*Tracker, error) {
 	if (len(c.Server.Command) == 0) == (c.Server.URL == "") {
 		return nil, errors.New("server needs a command or a url, not both")
 	}
-	for name, call := range map[string]Call{"get": c.Get, "comment": c.Comment, "label": c.Label} {
-		if call.Tool == "" {
-			return nil, fmt.Errorf("%s: no tool named", name)
-		}
+	// A tracker with no comment or label tool takes none of those writes.
+	if c.Get.Tool == "" {
+		return nil, errors.New("get: no tool named")
+	}
+	completion, err := completionOf(c)
+	if err != nil {
+		return nil, err
 	}
 	if c.Fields.Labels == "" || c.Fields.Status == "" || c.Fields.Title == "" {
 		return nil, errors.New("fields needs title, labels and status")
 	}
-	t := &Tracker{cfg: c, host: u.Hostname(), fields: map[string]cel.Program{}}
+	t := &Tracker{cfg: c, host: u.Hostname(), fields: map[string]cel.Program{}, completion: completion}
 	resultEnv, err := cel.NewEnv(cel.Variable("result", cel.DynType))
 	if err != nil {
 		return nil, err
 	}
-	for name, expr := range map[string]string{"title": c.Fields.Title, "body": c.Fields.Body, "labels": c.Fields.Labels, "status": c.Fields.Status, "repo": c.Fields.Repo, "comments": c.Fields.Comments} {
+	for name, expr := range map[string]string{"title": c.Fields.Title, "body": c.Fields.Body, "labels": c.Fields.Labels, "status": c.Fields.Status, "repo": c.Fields.Repo, "comments": c.Fields.Comments, "checked_at": c.Fields.CheckedAt} {
 		if expr == "" {
 			continue
 		}
@@ -153,6 +166,37 @@ func New(c Config) (*Tracker, error) {
 	}
 	t.connect = t.dial
 	return t, nil
+}
+
+// completionOf reads done and recheck_after.
+func completionOf(c Config) (tracker.Completion, error) {
+	switch c.Done {
+	case "", "merged":
+		if c.RecheckAfter != "" || c.Fields.CheckedAt != "" {
+			return tracker.Completion{}, errors.New("recheck_after and fields.checked_at go with done: cleared")
+		}
+		return tracker.Completion{}, nil
+	case "cleared":
+	default:
+		return tracker.Completion{}, fmt.Errorf("done is %q, want merged or cleared", c.Done)
+	}
+	out := tracker.Completion{Cleared: true, RecheckAfter: tracker.DefaultRecheckAfter, ReportsCheckedAt: c.Fields.CheckedAt != ""}
+	if c.RecheckAfter != "" {
+		d, err := policy.ParseDuration(c.RecheckAfter)
+		if err != nil || d < 0 {
+			return out, fmt.Errorf("recheck_after %q is not a duration", c.RecheckAfter)
+		}
+		out.RecheckAfter = d
+	}
+	return out, nil
+}
+
+// Completion implements tracker.Completing.
+func (t *Tracker) Completion() tracker.Completion { return t.completion }
+
+// Takes implements tracker.Limited.
+func (t *Tracker) Takes() tracker.Takes {
+	return tracker.Takes{Comments: t.cfg.Comment.Tool != "", Labels: t.cfg.Label.Tool != ""}
 }
 
 // WithTransport makes the tracker connect through the transport a call to dial gives, instead
@@ -373,6 +417,17 @@ func (t *Tracker) Get(ctx context.Context, key string) (facts.Ticket, tracker.Te
 			ft.State = "closed"
 		}
 	}
+	checked, err := str("checked_at")
+	if err != nil {
+		return ft, txt, err
+	}
+	if checked != "" {
+		at, err := time.Parse(time.RFC3339, checked)
+		if err != nil {
+			return ft, txt, fmt.Errorf("fields.checked_at %q is not an RFC 3339 time", checked)
+		}
+		ft.CheckedAt = &at
+	}
 	txt.URL = strings.TrimSuffix(t.cfg.Site, "/") + "/browse/" + key
 	return ft, txt, nil
 }
@@ -458,7 +513,7 @@ func (t *Tracker) Check(ctx context.Context) error {
 		calls = append(calls, t.cfg.Search)
 	}
 	for _, c := range calls {
-		if !have[c.Tool] && !slices.Contains(missing, c.Tool) {
+		if c.Tool != "" && !have[c.Tool] && !slices.Contains(missing, c.Tool) {
 			missing = append(missing, c.Tool)
 		}
 	}
