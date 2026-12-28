@@ -29,6 +29,51 @@ type Text struct {
 	URL   string
 }
 
+// Job is work a tracker's search found: one item of ynf's.
+type Job struct {
+	// Key is the tracker's own key, the same each time the same work is found.
+	Key string
+	// Signals are the ids of the signals in the job, such as the alerts of one rule; none for a
+	// tracker whose jobs are single tickets.
+	Signals []string
+}
+
+// Search is how a tracker's search stands, as configured.
+type Search struct {
+	// Can is whether the tracker can search at all.
+	Can bool
+	// Scoped is whether the search is asked for one repository's work.
+	Scoped bool
+	// NamesRepo is whether a ticket says which repository its code goes to.
+	NamesRepo bool
+}
+
+// ErrMorePages means a search stopped at its page limit: the jobs returned with it are good, and
+// there are more.
+var ErrMorePages = errors.New("tracker: the search has more pages than ynf reads")
+
+// Searcher is a tracker that can find work. It is optional: a lane's tracker intake needs it.
+type Searcher interface {
+	Searching() Search
+	// Search returns the jobs for repo, which is named as it is enrolled.
+	Search(ctx context.Context, repo string) ([]Job, error)
+}
+
+// Takes is what a tracker can be written to.
+type Takes struct{ Comments, Labels bool }
+
+// Limited is a tracker that cannot take every write. It is optional: a tracker without it takes
+// them all.
+type Limited interface{ Takes() Takes }
+
+// TakesOf is what t can be written to.
+func TakesOf(t Tracker) Takes {
+	if l, ok := t.(Limited); ok {
+		return l.Takes()
+	}
+	return Takes{Comments: true, Labels: true}
+}
+
 // Tracker is the port. Keys are the tracker's own, without the host.
 type Tracker interface {
 	// Get reads the ticket: its structured facts, and its text for the agent.

@@ -5,6 +5,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -141,8 +142,8 @@ type Engine struct {
 	emptySaid map[string]bool
 	memq      *memory.Queue
 	factory   *FactoryPolicy
-	// trackerHosts maps a configured tracker's name to its host, for shorthand references.
-	trackerHosts map[string]string
+	// named are the trackers the configuration repository declares, by name.
+	named map[string]namedTracker
 	// forgeNames maps a declared forge's name to its host, for listing.
 	forgeNames map[string]string
 
@@ -477,46 +478,10 @@ func (e *Engine) SweepRepos(ctx context.Context, repos []string) error {
 	return errors.Join(errs...)
 }
 
-func (e *Engine) sweepLane(ctx context.Context, repo string, lane policy.Lane) error {
-	searched, matched := false, false
-	defer func() {
-		if searched {
-			e.reportEmpty(ctx, repo, lane, matched)
-		}
-	}()
-	for _, in := range lane.Intake {
-		if in.GitHubSearch == "" {
-			e.log().Warn("intake not supported yet", "lane", lane.Name, "intake", in)
-			continue
-		}
-		// The search runs on the repository's own forge.
-		fg, name, err := e.forgeFor(repo)
-		if err != nil {
-			return err
-		}
-		host, _ := e.splitRepo(repo)
-		hits, err := fg.Search(ctx, in.GitHubSearch)
-		if err != nil {
-			return err
-		}
-		searched = true
-		for _, h := range hits {
-			if h.Repo != name || h.IsPR != (lane.Kind == "adopt") {
-				continue
-			}
-			matched = true
-			if err := e.track(ctx, lane, host, h); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
 // reportEmpty says, once, that a lane's search found nothing: the forge's search can take a minute
 // to show a label just added, and a silent sweep looks like ynf ignoring the ticket. A lane that
 // is off or paused is not looking, so it is not reported.
-func (e *Engine) reportEmpty(ctx context.Context, repo string, lane policy.Lane, matched bool) {
+func (e *Engine) reportEmpty(ctx context.Context, repo string, lane policy.Lane, matched, github bool) {
 	key := repo + "/" + lane.Name
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -534,7 +499,11 @@ func (e *Engine) reportEmpty(ctx context.Context, repo string, lane policy.Lane,
 		e.emptySaid = map[string]bool{}
 	}
 	e.emptySaid[key] = true
-	e.log().Info("lane "+lane.Name+": no matching items (GitHub search can lag a newly added label by a minute)", "repo", repo)
+	msg := "lane " + lane.Name + ": no matching items"
+	if github {
+		msg += " (GitHub search can lag a newly added label by a minute)"
+	}
+	e.log().Info(msg, "repo", repo)
 }
 
 // track creates the item for a new ticket and steps it; a ticket already tracked is left alone.
@@ -629,16 +598,39 @@ func (e *Engine) forgeHost() string {
 
 // tracker is the tracker instance an item's ticket lives on. Ad hoc work's is ynf's own store.
 func (e *Engine) tracker(t tracker.Ref) (tracker.Tracker, error) {
-	e.mu.Lock()
-	tr, ok := e.Trackers[t.Host]
-	e.mu.Unlock()
-	if ok {
-		return e.traceTracker(tr), nil
+	tr, err := e.instance(t, "")
+	if err != nil {
+		return nil, err
 	}
 	if t.Host == AdhocHost {
+		return tr, nil
+	}
+	return e.traceTracker(tr), nil
+}
+
+// instance is the tracker for a ticket, untraced, so that what it can do shows: the one
+// configured as name, when that is still one on the ticket's host, else the host's.
+func (e *Engine) instance(t tracker.Ref, name string) (tracker.Tracker, error) {
+	e.mu.Lock()
+	n, named := e.named[name]
+	tr, ok := e.Trackers[t.Host]
+	e.mu.Unlock()
+	switch {
+	case named && n.host == t.Host:
+		return n.tr, nil
+	case ok:
+		return tr, nil
+	case t.Host == AdhocHost:
 		return AdhocTracker(e.Store), nil
 	}
 	return nil, fmt.Errorf("no tracker is configured for %s (%s)", t.Host, t)
+}
+
+// namedTracker is a tracker the configuration repository declares.
+type namedTracker struct {
+	host string
+	cfg  string // its configuration, so that an unchanged one keeps its instance
+	tr   tracker.Tracker
 }
 
 // ForgeInstance is a forge besides the default: its client, the git workspace that clones from
@@ -740,9 +732,23 @@ func (e *Engine) isForge(host string) bool {
 	return ok
 }
 
-// addTrackers registers the tracker instances a configuration repository declares (ADR-003).
+// addTrackers registers the tracker instances a configuration repository declares (ADR-003). The
+// factory is read again on every sweep, so a tracker whose configuration is unchanged keeps its
+// instance and session; one changed or removed is closed.
 func (e *Engine) addTrackers(f *policy.Factory) error {
+	e.mu.Lock()
+	old := maps.Clone(e.named)
+	e.mu.Unlock()
+	named := map[string]namedTracker{}
 	for _, name := range slices.Sorted(maps.Keys(f.Trackers)) {
+		b, err := json.Marshal(f.Trackers[name])
+		if err != nil {
+			return fmt.Errorf("tracker %s: %w", name, err)
+		}
+		if n, ok := old[name]; ok && n.cfg == string(b) {
+			named[name] = n
+			continue
+		}
 		if e.NewTracker == nil {
 			return fmt.Errorf("tracker %s: this ynf cannot add trackers", name)
 		}
@@ -750,16 +756,25 @@ func (e *Engine) addTrackers(f *policy.Factory) error {
 		if err != nil {
 			return fmt.Errorf("tracker %s: %w", name, err)
 		}
-		e.mu.Lock()
-		if e.Trackers == nil {
-			e.Trackers = map[string]tracker.Tracker{}
+		named[name] = namedTracker{host: host, cfg: string(b), tr: tr}
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.Trackers == nil {
+		e.Trackers = map[string]tracker.Tracker{}
+	}
+	for name, n := range old {
+		if named[name].cfg == n.cfg {
+			continue
 		}
-		e.Trackers[host] = tr
-		if e.trackerHosts == nil {
-			e.trackerHosts = map[string]string{}
+		closeTracker(n.tr)
+		if e.Trackers[n.host] == n.tr {
+			delete(e.Trackers, n.host)
 		}
-		e.trackerHosts[name] = host
-		e.mu.Unlock()
+	}
+	e.named = named
+	for _, name := range slices.Sorted(maps.Keys(named)) {
+		e.Trackers[named[name].host] = named[name].tr
 	}
 	return nil
 }
@@ -772,8 +787,8 @@ func (e *Engine) TrackerHost(ctx context.Context, name string) (string, error) {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if host, ok := e.trackerHosts[name]; ok {
-		return host, nil
+	if n, ok := e.named[name]; ok {
+		return n.host, nil
 	}
 	return "", fmt.Errorf("no tracker is configured as %q", name)
 }
@@ -782,9 +797,16 @@ func (e *Engine) TrackerHost(ctx context.Context, name string) (string, error) {
 func (e *Engine) CloseTrackers() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	for _, n := range e.named {
+		closeTracker(n.tr)
+	}
 	for _, tr := range e.Trackers {
-		if c, ok := tr.(interface{ Close() error }); ok {
-			_ = c.Close()
-		}
+		closeTracker(tr)
+	}
+}
+
+func closeTracker(tr tracker.Tracker) {
+	if c, ok := tr.(interface{ Close() error }); ok {
+		_ = c.Close()
 	}
 }

@@ -108,6 +108,8 @@ func (r Run) RunEnv(onYnh bool) []string {
 
 // Intake is one source of work for a lane.
 type Intake struct {
+	// Tracker names a tracker of the configuration repository, whose own search finds the work.
+	Tracker      string `yaml:"tracker" json:"tracker,omitempty"`
 	GitHubSearch string `yaml:"github.search" json:"github.search,omitempty"`
 	JiraSearch   string `yaml:"jira.search" json:"jira.search,omitempty"`
 	Every        string `yaml:"every" json:"every,omitempty"`

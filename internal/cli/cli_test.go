@@ -273,6 +273,19 @@ func TestLanesShowSweepItemsReplay(t *testing.T) {
 	}
 }
 
+// TestSweepNow: --now looks at once, whatever every says, and serve has no such flag.
+func TestSweepNow(t *testing.T) {
+	e := setup(t)
+	for _, args := range [][]string{{"sweep"}, {"sweep", "--now"}, {"sweep", "--now", "--until-settled", "--timeout", "1m", "--interval", "10ms"}} {
+		if code, out, stderr := e.run(args...); code != 0 {
+			t.Fatalf("%v: %d %s %s", args, code, out, stderr)
+		}
+	}
+	if code, _, _ := e.run("serve", "--now"); code != cli.ExitUsage {
+		t.Fatalf("serve --now: %d", code)
+	}
+}
+
 func TestSweepUntilSettledAndDoctor(t *testing.T) {
 	e := setup(t)
 	if code, out, stderr := e.run("sweep", "--until-settled", "--timeout", "1m", "--interval", "10ms"); code != 0 || !strings.Contains(out, "ignored") {

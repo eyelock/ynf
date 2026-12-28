@@ -262,7 +262,7 @@ func (a *app) lanesCmd(ctx context.Context, args []string) error {
 			return err
 		}
 		out := withPins(map[string]any{"valid": true, "file": *file, "lanes": f.Names()}, f.Pins())
-		notes := f.VendorNotes()
+		notes := f.Notes()
 		out["notes"] = notes
 		return a.out(out, fmt.Sprintf("%s: valid, %d lanes (%s)", *file, len(f.Lanes), strings.Join(f.Names(), ", "))+pinLines(f.Pins())+noteLines(notes))
 	case "show":
@@ -380,6 +380,7 @@ func (a *app) sweep(ctx context.Context, args []string, forever bool) error {
 	if forever {
 		*interval = time.Minute
 	}
+	now := fs.Bool("now", false, "")
 	listen := fs.String("listen", "", "")
 	secretEnv := fs.String("webhook-secret-env", "YNF_WEBHOOK_SECRET", "")
 	startTokenEnv := fs.String("start-token-env", "YNF_START_TOKEN", "")
@@ -401,10 +402,20 @@ func (a *app) sweep(ctx context.Context, args []string, forever bool) error {
 		}
 		e.Log.Info("receiving GitHub webhooks", "addr", addr, "path", "/webhook/github")
 	}
+	if *now && forever {
+		return withCode(ExitUsage, errors.New("--now is for sweep"))
+	}
 	deadline := time.Now().Add(*timeout)
+	// --now is for the first pass: an --until-settled sweep then keeps to each intake's interval.
+	look := ctx
+	if *now {
+		look = engine.LookNow(ctx)
+	}
 	for {
 		e.ResetPolicies()
-		if err := e.Sweep(ctx); err != nil {
+		err := e.Sweep(look)
+		look = ctx
+		if err != nil {
 			e.Log.Error("sweep", "err", err)
 		}
 		for {
@@ -705,7 +716,10 @@ func (a *app) validateMerged(ctx context.Context, repo, file string, doc []byte)
 		out["config"] = configLayer(rp.Config)
 		text += fmt.Sprintf("\nmerged over config@%s of %s", short(rp.Config.SHA), rp.Config.Where())
 	}
-	notes := rp.File.VendorNotes()
+	if err := e.CheckTrackerIntakes(ctx, rp.File); err != nil {
+		return withCode(ExitPolicy, err)
+	}
+	notes := rp.File.Notes()
 	out["notes"] = notes
 	text += noteLines(notes)
 	return a.out(out, text)

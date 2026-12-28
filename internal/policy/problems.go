@@ -70,6 +70,8 @@ const (
 	CodeVendorNotSet = "vendor_not_set"
 	CodeRunnerNotSet = "runner_not_set"
 	CodeUsesAnchors  = "uses_anchors"
+	// CodeIntakeSkipped is an intake ynf accepts and does not look at.
+	CodeIntakeSkipped = "intake_skipped"
 )
 
 // CodeIncompleteLane is not checked: a lane that lacks settings, without the base file.

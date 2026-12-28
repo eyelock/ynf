@@ -260,6 +260,9 @@ func (a adhoc) Get(ctx context.Context, key string) (facts.Ticket, tracker.Text,
 	return facts.Ticket{Key: key, State: "open", Labels: d.Labels}, tracker.Text{Title: title, Body: d.Prompt}, nil
 }
 
+// Takes implements tracker.Limited: there is no ticket to write to.
+func (adhoc) Takes() tracker.Takes { return tracker.Takes{} }
+
 func (adhoc) Comment(context.Context, string, string, string) error { return nil }
 
 func (adhoc) Label(context.Context, string, []string, []string) error { return nil }

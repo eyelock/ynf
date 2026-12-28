@@ -17,3 +17,19 @@ func TestRefString(t *testing.T) {
 		}
 	}
 }
+
+type all struct{ tracker.Tracker }
+
+type none struct{ tracker.Tracker }
+
+func (none) Takes() tracker.Takes { return tracker.Takes{} }
+
+// TestTakesOf: a tracker takes every write unless it says otherwise.
+func TestTakesOf(t *testing.T) {
+	if got := tracker.TakesOf(all{}); !got.Comments || !got.Labels {
+		t.Fatalf("%+v", got)
+	}
+	if got := tracker.TakesOf(none{}); got.Comments || got.Labels {
+		t.Fatalf("%+v", got)
+	}
+}

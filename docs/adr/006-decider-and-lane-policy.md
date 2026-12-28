@@ -57,9 +57,8 @@ lanes:
     intake:
       - github.search: 'repo:eyelock/ynh is:issue is:open label:"ynf:lint"'
         every: 15m
-      - tracker: jira                    # a tracker from the config repository (ADR-003)
-        search: 'project = PLAT AND labels = ynf-lint'
-        every: 15m
+      - tracker: jira                    # a tracker from the config repository (ADR-003): the
+        every: 15m                       # query is the tracker's, not the lane's
     run:
       runner: ynh                        # detected when omitted (ADR-012)
       image: ghcr.io/eyelock/ynh-lint@sha256:…   # a published harness image, pinned
@@ -89,6 +88,11 @@ lanes:
       yield_floor: 0.15
       max_open_proposals: 5
 ```
+
+**`every` is how often an intake is looked at.** The last successful look is stored for each
+repository, lane and intake; a look is due at 90% of the interval, the first is immediate, and
+`ynf sweep --now` and a webhook look at once; a webhook about something no item tracks also keeps the
+intake due while search may lag ([lanes reference](../reference/lanes.md#intake)).
 
 Rules branch on ynf's outcome vocabulary (ADR-012), never on a runner's exit codes.
 

@@ -105,7 +105,8 @@ func ParseGitHubEvent(name string, body []byte) (Touched, error) {
 }
 
 // HandleGitHubEvent steps every item a webhook touches. An enrolled repository's new tickets are
-// found by sweeping it, since only a lane's own search says whether a ticket belongs to it; a
+// found by sweeping it, since only a lane's own search says whether a ticket belongs to it, and
+// sweeps go on looking while the search may not yet show one (see lookUntilSettled); a
 // tracked item is stepped at once, with facts probed fresh.
 func (e *Engine) HandleGitHubEvent(ctx context.Context, name string, body []byte) (Touched, error) {
 	t, err := ParseGitHubEvent(name, body)
@@ -135,17 +136,23 @@ func (e *Engine) HandleGitHubEvent(ctx context.Context, name string, body []byte
 		return t, err
 	}
 	var keys []string
+	untracked := len(t.Issues) + len(t.PRs) // a webhook names each number once
 	for _, it := range items {
 		if e.repoOf(it) != repo || !e.wantLane(it.Lane) {
 			continue
 		}
 		if slices.Contains(t.Issues, it.Number) && it.Kind != "adopt" || slices.Contains(t.PRs, it.PR) && it.PR > 0 {
 			keys = append(keys, it.Key)
+			untracked--
 		}
 	}
 	var errs []error
 	if len(t.Issues) > 0 || len(t.PRs) > 0 {
-		errs = append(errs, e.SweepRepos(ctx, []string{repo}))
+		look := LookNow(ctx) // a webhook is a reason to look at once
+		if untracked > 0 {
+			look = e.lookUntilSettled(ctx)
+		}
+		errs = append(errs, e.SweepRepos(look, []string{repo}))
 	}
 	for _, k := range keys {
 		it, _, err := loadItem(ctx, e, k)

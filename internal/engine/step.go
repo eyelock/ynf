@@ -433,7 +433,7 @@ func (s *step) event(typ string, it item.Item, data map[string]any) event.Event 
 
 func (s *step) probe(it item.Item) (facts.Facts, error) {
 	var f facts.Facts
-	tr, err := s.e.tracker(it.Ticket)
+	tr, err := s.e.trackerOf(it)
 	if err != nil {
 		return f, err
 	}
@@ -741,7 +741,7 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 	}
 	_, cr := ex.Paths(job)
 	labels := s.labels
-	if tr, err := e.tracker(it.Ticket); err == nil && !s.labelsSet {
+	if tr, err := e.trackerOf(it); err == nil && !s.labelsSet {
 		if t, _, err := readTicket(s.ctx, tr, it.Ticket); err == nil {
 			labels = t.Labels
 		}
@@ -1370,9 +1370,13 @@ func (s *step) label(it item.Item, lane policy.Lane) {
 	if c == nil || len(c.Add)+len(c.Remove) == 0 {
 		return
 	}
-	tr, err := s.e.tracker(it.Ticket)
-	if err == nil {
-		err = tr.Label(s.ctx, it.Ticket.Key, c.Add, c.Remove)
+	tr, err := s.e.instance(it.Ticket, it.Tracker)
+	switch {
+	case err != nil:
+	case !tracker.TakesOf(tr).Labels:
+		err = errNoLabels
+	default:
+		err = s.e.traceTracker(tr).Label(s.ctx, it.Ticket.Key, c.Add, c.Remove)
 		forgetTicket(s.ctx, it.Ticket) // its labels changed
 	}
 	s.e.log().Info("action", "item", it.Key, "action", decide.Label, "ok", err == nil, "add", strings.Join(c.Add, ","), "remove", strings.Join(c.Remove, ","))
@@ -1383,16 +1387,43 @@ func (s *step) label(it item.Item, lane policy.Lane) {
 // comment that fails doesn't undo it; but it is logged, or a ticket that never hears about its
 // pull request would go unnoticed.
 func (s *step) commentQuietly(it item.Item, kind, body string) {
-	if err := s.comment(it, marker(s.id, kind), body); err != nil {
+	switch err := s.comment(it, marker(s.id, kind), body); {
+	case errors.Is(err, errNoComments):
+		s.recordAction(it.Key, ActionRecord{Action: decide.Comment, Detail: err.Error()})
+	case err != nil:
 		s.e.log().Warn("ticket comment", "item", it.Key, "action", kind, "err", err)
 	}
 }
 
+// A write a tracker cannot take is skipped, and recorded as not done.
+var (
+	errNoComments = errors.New("skipped: the tracker takes no comments")
+	errNoLabels   = errors.New("skipped: the tracker takes no labels")
+)
+
+// trackerOf is the tracker an item's ticket is read and written through.
+func (e *Engine) trackerOf(it item.Item) (tracker.Tracker, error) {
+	tr, err := e.instance(it.Ticket, it.Tracker)
+	if err != nil {
+		return nil, err
+	}
+	if it.Ticket.Host == AdhocHost {
+		return tr, nil
+	}
+	return e.traceTracker(tr), nil
+}
+
 // comment posts on the item's ticket through its tracker.
 func (s *step) comment(it item.Item, marker, body string) error {
-	tr, err := s.e.tracker(it.Ticket)
+	tr, err := s.e.instance(it.Ticket, it.Tracker)
 	if err != nil {
 		return err
+	}
+	if !tracker.TakesOf(tr).Comments {
+		return errNoComments
+	}
+	if it.Ticket.Host != AdhocHost {
+		tr = s.e.traceTracker(tr)
 	}
 	return tr.Comment(s.ctx, it.Ticket.Key, marker, body)
 }
