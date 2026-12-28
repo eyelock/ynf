@@ -105,6 +105,13 @@ func (d *decider) decide() {
 		}
 
 	case item.Ready:
+		// A retried item still holds its merged pull request, so the closed-ticket check above
+		// passes it by. A signal gone since then needs no other one.
+		if t := f.Ticket; f.Done != nil && it.MergedAt != nil && t != nil && t.State == "closed" {
+			d.to(item.Done, "#%d merged and the signal cleared", it.PR)
+			it.NextDue = nil
+			return
+		}
 		if l := f.Lane; l != nil && l.Paused {
 			d.reason = fmt.Sprintf("lane %s is paused (%s); waiting", lane.Name, l.PausedReason)
 			d.wake(d.in.Poll.Review)

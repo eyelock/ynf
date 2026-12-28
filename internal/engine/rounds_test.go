@@ -2,6 +2,8 @@ package engine_test
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +13,7 @@ import (
 	"github.com/eyelock/ynf/internal/forge"
 	"github.com/eyelock/ynf/internal/item"
 	"github.com/eyelock/ynf/internal/policy"
+	"github.com/eyelock/ynf/internal/store"
 	"github.com/eyelock/ynf/internal/tracker"
 )
 
@@ -330,5 +333,100 @@ func TestEscalationWarnings(t *testing.T) {
 		if err != nil || repo != "o/private" || (c.want == "") != (problem == "") || !strings.Contains(problem, c.want) {
 			t.Errorf("%+v: %q %q %v", c.access, repo, problem, err)
 		}
+	}
+}
+
+// lossyStore fails the first Schedule of one item, as a full disk or a dying process would.
+type lossyStore struct {
+	store.Store
+	key    string
+	failed bool
+}
+
+func (s *lossyStore) Schedule(ctx context.Context, key string, at time.Time) error {
+	if key == s.key && !s.failed {
+		s.failed = true
+		return errors.New("schedule failed")
+	}
+	return s.Store.Schedule(ctx, key, at)
+}
+
+// TestARoundThatCouldNotBeScheduledIsSteppedLater: the round is stored before it is scheduled, so
+// whoever finds it stored and never stepped schedules it.
+func TestARoundThatCouldNotBeScheduledIsSteppedLater(t *testing.T) {
+	t.Run("after a merge", func(t *testing.T) {
+		r := newRounds(t, plain)
+		lossy := &lossyStore{Store: r.e.Store, key: "item/" + alertsHost + "/A-1/round-2"}
+		r.e.Store = lossy
+		r.pass(0)
+		r.end(r.want("A-1", item.Proposed).PR, true)
+		r.pass(10 * time.Minute)
+		r.pass(25 * time.Hour) // the round is stored and its schedule fails
+		r.pass(time.Hour)
+		r.pass(time.Minute)
+		if !lossy.failed {
+			t.Fatal("the schedule never failed")
+		}
+		r.want("A-1/round-2", item.Proposed)
+	})
+	t.Run("from a search", func(t *testing.T) {
+		r := newRounds(t, plain)
+		r.pass(0)
+		r.end(r.want("A-1", item.Proposed).PR, true)
+		r.pass(10 * time.Minute)
+		r.ticket("closed")
+		r.pass(time.Hour)
+		r.want("A-1", item.Done)
+		lossy := &lossyStore{Store: r.e.Store, key: "item/" + alertsHost + "/A-1/round-2"}
+		r.e.Store = lossy
+		r.ticket("open")
+		r.advance(time.Hour)
+		r.e.ResetPolicies()
+		if err := r.e.Sweep(engine.LookNow(context.Background())); err == nil || !lossy.failed {
+			t.Fatalf("the sweep should report the failed schedule: %v", err)
+		}
+		r.pass(time.Hour)
+		r.want("A-1/round-2", item.Proposed)
+	})
+}
+
+// TestARetriedItemWhoseSignalClearedFinishes: retry keeps the merged pull request, and a signal
+// gone since needs no other one.
+func TestARetriedItemWhoseSignalClearedFinishes(t *testing.T) {
+	r := newRounds(t, plain)
+	r.pass(0)
+	r.end(r.want("A-1", item.Proposed).PR, true)
+	r.pass(10 * time.Minute)
+	r.pass(25 * time.Hour)
+	r.pass(time.Minute)
+	second := r.want("A-1/round-2", item.Proposed)
+	r.end(second.PR, true)
+	r.pass(10 * time.Minute)
+	r.pass(25 * time.Hour)
+	it := r.want("A-1/round-2", item.Escalated)
+
+	r.ticket("closed")
+	// What `ynf items retry` writes.
+	now := r.e.Now()
+	it.State, it.Attempts, it.Counters, it.Feedback, it.NextDue = item.Ready, 0, nil, "", &now
+	_, version, err := r.e.Store.Get(context.Background(), it.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := json.Marshal(it)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.e.Store.Put(context.Background(), it.Key, doc, version); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.e.Store.Schedule(context.Background(), it.Key, now); err != nil {
+		t.Fatal(err)
+	}
+	prs := len(r.f.prs)
+	r.pass(time.Minute)
+	got := r.want("A-1/round-2", item.Done)
+	if got.PR != second.PR || len(r.f.prs) != prs || got.NextDue != nil {
+		t.Fatalf("%+v, %d pull requests, want %d", got, len(r.f.prs), prs)
 	}
 }

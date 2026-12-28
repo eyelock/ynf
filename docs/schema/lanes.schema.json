@@ -792,7 +792,7 @@
         },
         "on_done": {
           "$ref": "#/$defs/labelChange",
-          "description": "Merged or closed."
+          "description": "Done or closed. A merge makes an item done, except for a tracker with done: cleared, where the signal clearing does."
         }
       }
     }

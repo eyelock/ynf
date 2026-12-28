@@ -32,7 +32,8 @@ func (e *Engine) doneRule(it item.Item) *facts.Done {
 }
 
 // createRound stores the item that follows prev, due at once, and reports whether this call made
-// it: the write only creates, so a round is made once however often it is asked for.
+// it: the write only creates, so a round is made once however often it is asked for. A round
+// already stored and never stepped is scheduled again, in case the call that made it could not.
 func (e *Engine) createRound(ctx context.Context, prev item.Item, uncleared int, feedback string, signals []string) (item.Item, bool, error) {
 	now := e.Now()
 	next := item.Item{
@@ -43,12 +44,25 @@ func (e *Engine) createRound(ctx context.Context, prev item.Item, uncleared int,
 	}
 	switch err := lease.Create(ctx, e.Store, next); {
 	case errors.Is(err, store.ErrConflict):
-		return next, false, nil
+		stored, _, err := lease.Load(ctx, e.Store, next.Key)
+		if err != nil {
+			return next, false, err
+		}
+		return stored, false, e.reschedule(ctx, stored)
 	case err != nil:
 		return next, false, err
 	}
 	e.log().Info("tracking", "item", next.Key, "lane", next.Lane, "round", next.Round)
 	return next, true, e.Store.Schedule(ctx, next.Key, now)
+}
+
+// reschedule puts the timer back on an item still in intake with no step on it. The item and its
+// timer are two writes, so a failure or a death between them leaves an item nothing would step.
+func (e *Engine) reschedule(ctx context.Context, it item.Item) error {
+	if it.State != item.Intake || it.Lease != nil || it.NextDue == nil {
+		return nil
+	}
+	return e.Store.Schedule(ctx, it.Key, *it.NextDue)
 }
 
 // newRound makes the next item for a job whose merged fix did not clear the signal. It is told
@@ -86,6 +100,8 @@ func (e *Engine) foundAgain(ctx context.Context, lane policy.Lane, last item.Ite
 	}
 	uncleared := 0
 	switch {
+	case last.State == item.Intake:
+		return e.reschedule(ctx, last)
 	case last.State == item.Done || last.State == item.Closed && last.Cleared:
 	case last.State == item.Closed && last.PR > 0 && slices.ContainsFunc(j.Signals, func(s string) bool { return !slices.Contains(last.Signals, s) }):
 		uncleared = last.Uncleared
