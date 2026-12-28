@@ -282,3 +282,42 @@ func TestATrackerNameThatIsGoneFallsBackToTheHost(t *testing.T) {
 		t.Fatal("the ticket was not read through the host's tracker")
 	}
 }
+
+// TestAWebhookSearchDoesNotYetShowIsLookedForAgain: a search can lag a new label, so an event
+// about something untracked keeps the intake due until a look after the lag, whatever every says.
+func TestAWebhookSearchDoesNotYetShowIsLookedForAgain(t *testing.T) {
+	ctx := context.Background()
+	s := alerts()
+	h := withTracker(t, "[o/r]", s)
+	sweep := func(after time.Duration, looks int) {
+		t.Helper()
+		h.advance(after)
+		h.e.ResetPolicies()
+		if err := h.e.Sweep(ctx); (err != nil) != (s.err != nil) {
+			t.Fatal(err)
+		}
+		if len(s.looks) != looks {
+			t.Fatalf("%d looks, want %d", len(s.looks), looks)
+		}
+	}
+	event := func() error {
+		_, err := h.e.HandleGitHubEvent(ctx, "issues", []byte(`{"repository":{"full_name":"o/r"},"issue":{"number":3}}`))
+		return err
+	}
+	sweep(0, 1)
+	if err := event(); err != nil {
+		t.Fatal(err)
+	}
+	sweep(time.Minute, 3)
+	sweep(time.Minute, 4)
+	sweep(time.Minute, 4) // settled: back to every
+	// A webhook's look that fails is tried again too.
+	s.err = errors.New("down")
+	if err := event(); err == nil {
+		t.Fatal("a failed search should be reported")
+	}
+	sweep(time.Minute, 6)
+	s.err = nil
+	sweep(time.Minute, 7)
+	sweep(time.Minute, 7)
+}

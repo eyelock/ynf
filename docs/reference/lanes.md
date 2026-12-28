@@ -89,7 +89,9 @@ intake:
 **`every`** is how often an intake is looked at. ynf records the last successful look for each
 repository, lane and intake; a failed one is not recorded, so the next sweep tries again. A look
 is due once 90% of the interval has passed, and the first one is immediate. `ynf sweep --now`
-looks whatever `every` says, and so does a GitHub webhook. Changing a `github.search` query or a
+looks whatever `every` says, and so does a GitHub webhook about an issue or pull request. A search
+can lag a new label, so after a webhook about one that no item tracks, every sweep looks until one
+has looked two minutes or more after the webhook. Changing a `github.search` query or a
 `tracker` name makes it due at once.
 
 A tracker may be unable to take comments or labels. ynf then skips that write and records it in

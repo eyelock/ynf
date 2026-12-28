@@ -25,6 +25,17 @@ type lookNowKey struct{}
 // LookNow makes a sweep with the returned context look at every intake, whenever it last did.
 func LookNow(ctx context.Context) context.Context { return context.WithValue(ctx, lookNowKey{}, true) }
 
+type settleKey struct{}
+
+// searchLag is how long a forge's search may take to show a label just added.
+const searchLag = 2 * time.Minute
+
+// lookUntilSettled is LookNow for an event about something not tracked yet: what the search does
+// not show at once is still looked for by every sweep, until one has looked after searchLag.
+func (e *Engine) lookUntilSettled(ctx context.Context) context.Context {
+	return context.WithValue(LookNow(ctx), settleKey{}, e.Now().Add(searchLag))
+}
+
 // sweepLane looks at each of a lane's intakes that is due.
 func (e *Engine) sweepLane(ctx context.Context, repo string, lane policy.Lane) error {
 	searched, matched, github, waiting := false, false, false, false
@@ -49,7 +60,7 @@ func (e *Engine) sweepLane(ctx context.Context, repo string, lane policy.Lane) e
 			continue
 		}
 		key := lookKey(repo, lane.Name, id)
-		due, version, err := e.lookDue(ctx, key, in.Interval())
+		due, last, version, err := e.lookDue(ctx, key, in.Interval())
 		if err != nil {
 			return err
 		}
@@ -57,13 +68,21 @@ func (e *Engine) sweepLane(ctx context.Context, repo string, lane policy.Lane) e
 			waiting = true
 			continue
 		}
-		at := e.Now()
+		next := lookRecord{At: e.Now(), Settle: last.Settle}
+		if settle, ok := ctx.Value(settleKey{}).(time.Time); ok {
+			next.Settle = settle
+		}
 		found, err := look()
 		if err != nil {
-			return err // not recorded, so the next sweep looks again
+			// The look is not recorded, so the next sweep looks again; only what an event asks for is.
+			if version != "" && !next.Settle.Equal(last.Settle) {
+				last.Settle = next.Settle
+				err = errors.Join(err, e.looked(ctx, key, version, last))
+			}
+			return err
 		}
 		searched, matched, github = true, matched || found, github || in.GitHubSearch != ""
-		if err := e.looked(ctx, key, version, at); err != nil {
+		if err := e.looked(ctx, key, version, next); err != nil {
 			return err
 		}
 	}
@@ -73,6 +92,8 @@ func (e *Engine) sweepLane(ctx context.Context, repo string, lane policy.Lane) e
 // lookRecord is when an intake was last looked at successfully.
 type lookRecord struct {
 	At time.Time `json:"at"`
+	// Settle keeps the intake due until it has been looked at then or later.
+	Settle time.Time `json:"settle,omitzero"`
 }
 
 // lookKey is the store key of an intake's last look: by what it asks, so a changed query is
@@ -83,25 +104,26 @@ func lookKey(repo, lane, intake string) string {
 }
 
 // lookDue reports whether an intake asked every so often is due: at 90% of its interval, so a
-// sweep that runs on the same period is not a whole period late, and at once when never looked at.
-func (e *Engine) lookDue(ctx context.Context, key string, every time.Duration) (bool, string, error) {
+// sweep that runs on the same period is not a whole period late, and at once when never looked at
+// or not yet settled. It also returns the last look's record and its version.
+func (e *Engine) lookDue(ctx context.Context, key string, every time.Duration) (bool, lookRecord, string, error) {
+	var r lookRecord
 	doc, version, err := e.Store.Get(ctx, key)
 	if errors.Is(err, store.ErrNotFound) {
-		return true, "", nil
+		return true, r, "", nil
 	}
 	if err != nil {
-		return false, "", err
+		return false, r, "", err
 	}
-	var r lookRecord
 	if err := json.Unmarshal(doc, &r); err != nil {
-		return false, "", fmt.Errorf("%s: %w", key, err)
+		return false, r, "", fmt.Errorf("%s: %w", key, err)
 	}
 	now, _ := ctx.Value(lookNowKey{}).(bool)
-	return now || !e.Now().Before(r.At.Add(every/10*9)), version, nil
+	return now || r.At.Before(r.Settle) || !e.Now().Before(r.At.Add(every/10*9)), r, version, nil
 }
 
-func (e *Engine) looked(ctx context.Context, key, version string, at time.Time) error {
-	doc, err := json.Marshal(lookRecord{At: at})
+func (e *Engine) looked(ctx context.Context, key, version string, r lookRecord) error {
+	doc, err := json.Marshal(r)
 	if err != nil {
 		return err
 	}

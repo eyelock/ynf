@@ -91,7 +91,8 @@ lanes:
 
 **`every` is how often an intake is looked at.** The last successful look is stored for each
 repository, lane and intake; a look is due at 90% of the interval, the first is immediate, and
-`ynf sweep --now` and a webhook look at once.
+`ynf sweep --now` and a webhook look at once; a webhook about something no item tracks also keeps the
+intake due while search may lag ([lanes reference](../reference/lanes.md#intake)).
 
 Rules branch on ynf's outcome vocabulary (ADR-012), never on a runner's exit codes.
 
