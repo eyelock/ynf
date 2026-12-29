@@ -56,14 +56,15 @@ ynf harness           # how each lane runs, and the harness it is held to
 ```bash
 ynf sweep                                     # one pass: searches that are due, then everything due
 ynf sweep --now                               # search now, whatever each intake's every says
-ynf sweep --until-settled --lane gofmt        # keep going until only a human can move things
+ynf sweep --until-settled --lane gofmt        # keep going until every item has settled
 ynf serve                                     # forever, every minute
 ```
 
 A sweep runs each lane's searches that are due (see [Intake](../reference/lanes.md#intake)), tracks every new ticket as an item, and steps it: decide, run
 the lane's runner in a container on a fresh worktree, gate the diff, commit with ynf's trailers,
 push `ynf/issue-<n>`, open a draft pull request, then watch CI. An item is settled once it is in
-review, escalated, quarantined, ignored, done or closed.
+review, merged, escalated, quarantined, ignored, done or closed. An escalated or quarantined item
+with a pull request can still finish by itself, when that pull request is merged or closed.
 
 ## Inspect
 

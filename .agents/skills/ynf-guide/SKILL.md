@@ -62,7 +62,7 @@ An item is named `owner/name#number`.
   lane's `no_ci_after` (30 minutes by default). `ynf doctor` warns about it.
 - `items retry` works only on escalated or quarantined items. When the problem was
   fixed another way, `items dismiss <item> --reason <text>` closes one (`--undo` takes
-  it back). `items ls` hides dismissed items; `--all` shows them.
+  it back, unless the job has a later round). `items ls` hides dismissed items; `--all` shows them.
 - Set `run.ynh.vendor` on a ynh lane. Without it, current builds run `claude`
   whatever the harness or `YNH_VENDOR` says.
 - `.agents/**` and `.github/workflows/**` are protected paths: no lane can change them.

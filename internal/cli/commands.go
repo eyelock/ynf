@@ -686,6 +686,13 @@ func (a *app) undismiss(ctx context.Context, e *engine.Engine, k string) error {
 	if it.Lease.Held(e.Now()) {
 		return fmt.Errorf("%s is being worked on by %s; release it first if that is stale", k, it.Lease.Owner)
 	}
+	// A later round has the job's work, so two items must not be live for it.
+	switch later, _, err := lease.Load(ctx, e.Store, it.NextRoundKey()); {
+	case err == nil:
+		return withCode(ExitUsage, fmt.Errorf("%s has a later round, %s; its dismissal stays", k, later.Key))
+	case !errors.Is(err, store.ErrNotFound):
+		return err
+	}
 	it.State, it.Dismissed, it.Lease = it.Dismissed.From, nil, nil
 	if it.AwaitsPR() {
 		now := e.Now()

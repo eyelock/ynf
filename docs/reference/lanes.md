@@ -153,8 +153,8 @@ A search that finds a job which already has an item looks at its latest round:
 
 ## When an item is stopped
 
-An `escalated` or `quarantined` item waits for a person. If it has a pull request, ynf also looks at
-it again every [`poll.review`](configuration.md), and finishes the item with no command:
+An `escalated` or `quarantined` item waits for a person, unless its pull request finishes it. If it
+has a pull request, ynf looks at it again every [`poll.review`](configuration.md), and finishes the item with no command:
 
 | The pull request | The item |
 |---|---|
@@ -162,8 +162,12 @@ it again every [`poll.review`](configuration.md), and finishes the item with no 
 | Closed without merging | `closed`, and `ynf stats` counts it as rejected |
 | Open, or not found | Stays as it is, and no one is told again |
 
-An item escalated because merged fixes did not clear the signal stays `escalated`, and so does one
-whose lane is switched off. The item still counts as settled for `sweep --until-settled`.
+An item escalated because merged fixes did not clear the signal stays `escalated`.
+
+Switching the lane off (or removing it) does not make a stopped item `ignored`. Its pull request
+still finishes it as above, with one exception: for a tracker done when the signal clears, a merge
+leaves the item `escalated` or `quarantined` while the ticket reads as open. It is `done` once the
+ticket is closed, and goes on to `merged` if the lane is switched back on first. The item still counts as settled for `sweep --until-settled`.
 
 - This happens only when `ynf sweep`, `ynf serve` or `ynf handle` runs.
 - An item escalated by an earlier ynf has no timer. A webhook for its pull request finishes it, or

@@ -324,10 +324,23 @@ func (d *decider) ended(pr *facts.PR) {
 
 // stopped looks again at an escalated or quarantined item's pull request: merged or closed, the
 // item is finished with no one's help. Otherwise it stays as it is, and no one is told again.
+//
+// On a switched-off lane, a merge whose signal has still to clear leaves the item stopped: as
+// merged, the next step would make it ignored with no one told. It is finished once the ticket is
+// closed, or goes on when the lane is switched back on.
 func (d *decider) stopped() {
 	it, pr := &d.it, d.in.Facts.PR
 	if it.AwaitsPR() && pr != nil && (pr.Merged || pr.State == "closed") {
-		d.ended(pr)
+		t := d.in.Facts.Ticket
+		switch {
+		case !pr.Merged || d.in.Facts.Done == nil || d.in.Lane.On():
+			d.ended(pr)
+		case t != nil && t.State == "closed":
+			d.to(item.Done, "#%d merged and the signal cleared", pr.Number)
+		default:
+			d.reason = fmt.Sprintf("#%d merged; lane %s is switched off, so the signal is not waited for", pr.Number, d.in.Lane.Name)
+			d.watchPR()
+		}
 		return
 	}
 	d.reason = fmt.Sprintf("%s: nothing to do without a human (%s)", it.State, d.in.Event.Type)

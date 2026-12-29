@@ -109,6 +109,47 @@ func TestDismissRefusals(t *testing.T) {
 	}
 }
 
+func TestUndoRefusedWithLaterRound(t *testing.T) {
+	e := setup(t)
+	if code, _, _ := e.run("sweep"); code != 0 {
+		t.Fatal("sweep")
+	}
+	k := item.IssueKey("127.0.0.1", "o/r", 5)
+	setState(t, e.dir, k, item.Escalated)
+	if code, _, stderr := e.run("items", "dismiss", "o/r#5", "--reason", "x"); code != 0 {
+		t.Fatal(stderr)
+	}
+
+	st, err := sqlite.Open(filepath.Join(e.dir, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, _, err := lease.Load(context.Background(), st, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	later := first
+	later.Key, later.Round = first.NextRoundKey(), 2
+	// Any state counts, a dismissed round included.
+	later.State, later.Dismissed = item.Closed, &item.Dismissal{At: time.Now(), Reason: "y", From: item.Escalated}
+	if err := lease.Create(context.Background(), st, later); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Close()
+
+	_, before, _ := e.run("--format", "json", "items", "show", k)
+	code, _, stderr := e.run("items", "dismiss", k, "--undo")
+	if code != cli.ExitUsage || !strings.Contains(stderr, later.Key) {
+		t.Fatalf("%d %s", code, stderr)
+	}
+	if _, after, _ := e.run("--format", "json", "items", "show", k); after != before {
+		t.Fatalf("round 1 changed:\n%s\n%s", before, after)
+	}
+	if code, out, stderr := e.run("items", "dismiss", later.Key, "--undo"); code != 0 || !strings.Contains(out, "back to escalated") {
+		t.Fatalf("undo of the last round: %d %s %s", code, out, stderr)
+	}
+}
+
 func TestVersionListsDismiss(t *testing.T) {
 	e := setup(t)
 	if _, out, _ := e.run("--format", "json", "version"); !strings.Contains(out, `"items-dismiss"`) {

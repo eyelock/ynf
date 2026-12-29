@@ -336,6 +336,7 @@ was dismissed, and the item's own `reason` still says why it was escalated or qu
 - A search that finds the job again makes a new round only for a signal the item never held.
 - `items retry` refuses it. To take the dismissal back, use `items dismiss <item> --undo`: the item
   returns to the state it was dismissed from.
+- `--undo` refuses (exit 2) when the job has a later round, and names it. The dismissal stays.
 
 An item with a pull request often needs no command: see
 [When an item is stopped](lanes.md#when-an-item-is-stopped).
@@ -372,7 +373,7 @@ Every decision (`decided`: item, event, state, reason), every run (`run started`
 | Code | Meaning |
 |---|---|
 | `0` | Success. |
-| `2` | Usage: an unknown command, flag or item name, `items retry` or `items dismiss` on an item that is not escalated or quarantined, `items dismiss` with no `--reason`, `--undo` on an item that is not dismissed, or a `shadow` command that was refused or named a shadow run, attempt or lane that does not exist. |
+| `2` | Usage: an unknown command, flag or item name, `items retry` or `items dismiss` on an item that is not escalated or quarantined, `items dismiss` with no `--reason`, `--undo` on an item that is not dismissed or whose job has a later round, or a `shadow` command that was refused or named a shadow run, attempt or lane that does not exist. |
 | `20` | An adapter failed: the forge, git, docker or the store. |
 | `30` | The config or a lanes file is invalid, or `doctor` found a problem. |
 | `31` | `sweep --until-settled` timed out before every item settled. |

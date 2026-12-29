@@ -45,7 +45,10 @@ The decider stays pure here: the merge time, the tracker's `recheck_after` and t
 request that has not merged is looked at again every `poll.review`: merged, it goes on as from
 `in_review`; closed without merging, it is `closed`. A person can also dismiss it, which closes it
 with the reason and the state it came from recorded on the item (`dismissed`), so that it can be
-undone. A dismissal is not a new state.
+undone, unless the job has a later round, which has its work. A dismissal is not a new state.
+
+On a switched-off lane, a merge for a tracker done when the signal clears leaves the item stopped
+while its ticket reads as open: as `merged` it would become `ignored` with no one told.
 
 ```
 escalated, quarantined ─┬─pull request merged──► done, or merged

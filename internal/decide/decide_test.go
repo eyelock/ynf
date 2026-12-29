@@ -395,6 +395,10 @@ func TestAStoppedItemEndsWithItsPullRequest(t *testing.T) {
 			{"merged fixes left the signal", gofmt, uncleared, facts.Facts{Ticket: open(), PR: merged}, state, -1},
 			{"no pull request", gofmt, item.Item{State: state, Reason: "why it stopped"}, facts.Facts{Ticket: open()}, state, -1},
 			{"lane switched off", off, unmerged, facts.Facts{Ticket: open(), PR: pr()}, state, 5 * time.Minute},
+			{"lane switched off, merged", off, it, facts.Facts{Ticket: open(), PR: merged}, item.Done, -1},
+			{"lane switched off, merged, signal to clear", off, unmerged, facts.Facts{Ticket: open(), PR: merged, Done: &facts.Done{}}, state, 5 * time.Minute},
+			{"lane switched off, merged, signal cleared", off, it, facts.Facts{Ticket: &facts.Ticket{State: "closed"}, PR: merged, Done: &facts.Done{}}, item.Done, -1},
+			{"lane switched off, closed without merging", off, it, facts.Facts{Ticket: open(), PR: closed, Done: &facts.Done{}}, item.Closed, -1},
 		}
 		for _, c := range cases {
 			t.Run(string(state)+"/"+c.name, func(t *testing.T) {
