@@ -321,3 +321,88 @@ func TestAWebhookSearchDoesNotYetShowIsLookedForAgain(t *testing.T) {
 	sweep(time.Minute, 7)
 	sweep(time.Minute, 7)
 }
+
+// TestACronIntakeIsLookedAtWhenItsTimePasses: the first sweep waits for the next scheduled time,
+// several missed times make one look, and a changed expression waits again.
+func TestACronIntakeIsLookedAtWhenItsTimePasses(t *testing.T) {
+	ctx := context.Background()
+	s := alerts("A-1")
+	h := withTracker(t, "[o/r]", s)
+	lanes := func(intake string) {
+		h.f.lanes = strings.Replace(trackerLanes, "{tracker: alerts, every: 10m}", intake, 1)
+	}
+	sweep := func(ctx context.Context, want int) {
+		t.Helper()
+		h.e.ResetPolicies()
+		if err := h.e.Sweep(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if len(s.looks) != want {
+			t.Fatalf("at %s: %d looks, want %d", h.e.Now().Format(time.RFC3339), len(s.looks), want)
+		}
+	}
+	// The harness starts at 12:00 UTC.
+	lanes("{tracker: alerts, cron: '0 14 * * *'}")
+	sweep(ctx, 0)
+	h.advance(2*time.Hour - time.Second)
+	sweep(ctx, 0)
+	h.advance(time.Second)
+	sweep(ctx, 1)
+	sweep(ctx, 1)
+	h.advance(73 * time.Hour)
+	sweep(ctx, 2)
+	sweep(ctx, 2)
+	// A changed expression does not look for a time that passed before it was seen.
+	lanes("{tracker: alerts, cron: '30 14 * * *'}")
+	h.advance(time.Hour) // 16:00
+	sweep(ctx, 2)
+	h.advance(22*time.Hour + 30*time.Minute)
+	sweep(ctx, 3)
+	// Changed back, it waits again, though the last look is older than a scheduled time.
+	lanes("{tracker: alerts, cron: '0 14 * * *'}")
+	h.advance(24 * time.Hour)
+	sweep(ctx, 3)
+	// LookNow does not wait.
+	sweep(engine.LookNow(ctx), 4)
+}
+
+// TestCronIntakesAskingTheSameKeepTheirOwnTimes: two schedules for one query do not reset each other.
+func TestCronIntakesAskingTheSameKeepTheirOwnTimes(t *testing.T) {
+	ctx := context.Background()
+	s := alerts("A-1")
+	h := withTracker(t, "[o/r]", s)
+	h.f.lanes = strings.Replace(trackerLanes, "{tracker: alerts, every: 10m}",
+		"{tracker: alerts, cron: '0 13 * * *'}, {tracker: alerts, cron: '0 14 * * *'}", 1)
+	for i, want := range []int{0, 1, 2} {
+		h.e.ResetPolicies()
+		if err := h.e.Sweep(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if len(s.looks) != want {
+			t.Fatalf("sweep %d: %d looks, want %d", i, len(s.looks), want)
+		}
+		h.advance(time.Hour)
+	}
+}
+
+// TestAFailedCronLookIsMadeAgain: a scheduled time is only spent by a look that succeeds.
+func TestAFailedCronLookIsMadeAgain(t *testing.T) {
+	ctx := context.Background()
+	s := alerts("A-1")
+	h := withTracker(t, "[o/r]", s)
+	h.f.lanes = strings.Replace(trackerLanes, "every: 10m", "cron: '0 13 * * *'", 1)
+	if err := h.e.Sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	h.advance(time.Hour)
+	s.err = errors.New("down")
+	for range 2 {
+		h.e.ResetPolicies()
+		if err := h.e.Sweep(ctx); err == nil {
+			t.Fatal("the failure is not reported")
+		}
+	}
+	if len(s.looks) != 2 {
+		t.Fatalf("%v", s.looks)
+	}
+}
