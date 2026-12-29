@@ -76,15 +76,15 @@ intake:
 
 - **`github.search`** is a search of the repository's forge for issues, or for pull requests in an
   `adopt` lane.
-- **`tracker`** names a tracker of the configuration repository that has
-  [`search` and `hits`](configuration.md#the-configuration-repository). The lane holds no query:
-  finding, filtering and grouping the work are the tracker's. The item records the tracker's name;
-  if that name is later removed, the tracker declared for the ticket's host is used. A code
-  scanning job falls back to `ghcodescan` instead. The item is
-  still keyed by host and ticket key. `ghcodescan`, the code scanning tracker, needs no
-  declaring. An `adopt` lane cannot have one. With more than one
-  repository enrolled, the tracker must say whose each job is: a `{repo}` argument of `search`, or
-  a mapped `fields.repo`. A job whose ticket names another repository is left alone.
+- **`tracker`** names a tracker that can search: one of the configuration repository's that has
+  [`search` and `hits`](configuration.md#the-configuration-repository), or `ghcodescan`, the
+  built-in code scanning tracker, which needs no declaring. The lane holds no query: finding,
+  filtering and grouping the work are the tracker's. The item records the tracker's name; if that
+  name is later removed, the tracker declared for the ticket's host is used. A code scanning job
+  falls back to `ghcodescan` instead. The item is still keyed by host and ticket key. An `adopt`
+  lane cannot have one. With more than one repository enrolled, the tracker must say whose each job
+  is: a `{repo}` argument of `search`, or a mapped `fields.repo`. A job whose ticket names another
+  repository is left alone.
 - **`jira.search`** is accepted and skipped, and `ynf lanes validate` says to use `tracker`
   instead.
 
