@@ -318,7 +318,7 @@ type shadowCandidate struct {
 // it is not a candidate after all.
 func (e *Engine) shadowResolve(ctx context.Context, t *shadowTarget, getMirror func() (string, error), ref tracker.Ref, n int) (shadowCandidate, string, error) {
 	c := shadowCandidate{ref: ref, number: n}
-	tr, err := e.tracker(ref)
+	tr, err := e.tracker(ref, "")
 	if err != nil {
 		return c, "", err
 	}

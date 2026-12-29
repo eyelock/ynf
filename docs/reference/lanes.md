@@ -76,15 +76,17 @@ intake:
 
 - **`github.search`** is a search of the repository's forge for issues, or for pull requests in an
   `adopt` lane.
-- **`tracker`** names a tracker of the configuration repository that can search: an `mcp` tracker
-  with [`search` and `hits`](configuration.md#the-configuration-repository), or any `command`
-  tracker. The lane holds no query:
-  finding, filtering and grouping the work are the tracker's. The item records the tracker's name;
-  if that name is later removed, the tracker declared for the ticket's host is used. The item is
-  still keyed by host and ticket key. An `adopt` lane cannot have one. With more than one
-  repository enrolled, an `mcp` tracker must say whose each job is: a `{repo}` argument of
-  `search`, or a mapped `fields.repo`. A `command` tracker needs neither, as each of its searches
-  names one repository. A job whose ticket names another repository is left alone.
+- **`tracker`** names a tracker that can search: one of the configuration repository's (an `mcp`
+  tracker with [`search` and `hits`](configuration.md#the-configuration-repository), or any
+  `command` tracker), or `ghcodescan`, the built-in code scanning tracker, which needs no
+  declaring. The lane holds no query: finding, filtering and grouping the work are the tracker's.
+  The item records the tracker's name; if that name is later removed, the tracker declared for the
+  ticket's host is used. A code scanning job falls back to `ghcodescan` instead. The item is still
+  keyed by host and ticket key. An `adopt` lane cannot have one. With more than one repository
+  enrolled, an `mcp` tracker must say whose each job is: a `{repo}` argument of `search`, or a
+  mapped `fields.repo`. A `command` tracker needs neither, as each of its searches names one
+  repository, and nor does a code scanning tracker. A job whose ticket names another repository is
+  left alone.
 - **`jira.search`** is accepted and skipped, and `ynf lanes validate` says to use `tracker`
   instead.
 
@@ -146,15 +148,16 @@ A search that finds a job which already has an item looks at its latest round:
 |---|---|
 | In progress, `merged`, `escalated`, `quarantined` or `ignored` | Nothing |
 | `done`, or closed because the signal cleared before a pull request | A new round, when the ticket reads as open |
-| Pull request closed unmerged | Nothing, unless the job has a signal that item never saw. An `mcp` tracker's jobs carry no signals, so never; a `command` tracker's carry those its `search` gives |
+| Pull request closed unmerged | Nothing, unless the job has a signal that item never saw. An `mcp` tracker's jobs carry no signals, so never; a `command` tracker's carry those its `search` gives; a [code scanning](configuration.md#the-configuration-repository) job's signals are its alerts |
 
 ## Telling a person
 
 Where a ticket takes no comments, an escalation or quarantine goes to the pull request, as a
 comment, once there is one. Before that, ynf opens one issue per item in the repository the
 factory names in [`escalations`](configuration.md#the-configuration-repository), holding only the
-item, the lane and a link to the ticket. Nothing of the signal or the reason is written there.
-Make that repository private. With no `escalations`, the escalation is recorded as not told;
+item, the lane and a link to the ticket. The reason is not written there. For a code scanning
+job the item and the link name the repository and the rule; no alert's file, line or message is
+written. Make that repository private. With no `escalations`, the escalation is recorded as not told;
 `ynf lanes validate --repo` and `ynf doctor` warn of it.
 
 **Defaults.** `defaults.ynh` gives `vendor`, `model` and `effort` to every lane on the ynh runner: one

@@ -8,7 +8,7 @@ import (
 // TestReferences: a reference resolves to the system's host and the tracker's own key before
 // anything is stored; a shorthand means the configured forge (ADR-002, ADR-011).
 func TestReferences(t *testing.T) {
-	names := func(name string) (string, error) {
+	names := func(name, _ string) (string, error) {
 		if name == "jira" {
 			return "example.atlassian.net", nil
 		}

@@ -496,11 +496,11 @@ func table(items []item.Item) string {
 
 // key accepts an item key, or a reference (ADR-002): host/owner/name#number, owner/name#number
 // on the configured forge (defaultHost), or host/KEY for a ticket on another tracker.
-func key(s, defaultHost string, resolve func(name string) (string, error)) (string, error) {
+func key(s, defaultHost string, resolve func(name, key string) (string, error)) (string, error) {
 	if strings.HasPrefix(s, "item/") {
 		return s, nil
 	}
-	ref, err := parseRef(s, defaultHost, resolve)
+	ref, _, err := parseRef(s, defaultHost, resolve)
 	if err != nil {
 		return "", withCode(ExitUsage, err)
 	}
@@ -510,7 +510,7 @@ func key(s, defaultHost string, resolve func(name string) (string, error)) (stri
 // itemKey is key for a command that acts on a stored item. A GitHub number may be an issue or an
 // adopted pull request, and the forge numbers both from one sequence, so at most one is stored:
 // the short form finds the pull request's item when there is no issue's.
-func itemKey(ctx context.Context, st store.Store, s, defaultHost string, resolve func(name string) (string, error)) (string, error) {
+func itemKey(ctx context.Context, st store.Store, s, defaultHost string, resolve func(name, key string) (string, error)) (string, error) {
 	k, err := key(s, defaultHost, resolve)
 	if err != nil {
 		return "", err
@@ -529,8 +529,9 @@ func itemKey(ctx context.Context, st store.Store, s, defaultHost string, resolve
 	return k, nil
 }
 
-// parseRef resolves a reference to a tracker host and the tracker's own key.
-func parseRef(s, defaultHost string, resolve func(name string) (string, error)) (tracker.Ref, error) {
+// parseRef resolves a reference to a tracker host and the tracker's own key, and returns the
+// tracker's name when the reference used one.
+func parseRef(s, defaultHost string, resolve func(name, key string) (string, error)) (tracker.Ref, string, error) {
 	if repoPart, num, ok := strings.Cut(s, "#"); ok {
 		n, err := strconv.Atoi(num)
 		parts := strings.Split(repoPart, "/")
@@ -539,23 +540,24 @@ func parseRef(s, defaultHost string, resolve func(name string) (string, error)) 
 			if len(parts) == 3 {
 				host, parts = parts[0], parts[1:]
 			}
-			return tracker.Ref{Host: host, Key: forge.IssueKey(parts[0]+"/"+parts[1], n)}, nil
+			return tracker.Ref{Host: host, Key: forge.IssueKey(parts[0]+"/"+parts[1], n)}, "", nil
 		}
 	} else if host, k, ok := strings.Cut(s, "/"); ok && host != "" && k != "" && !strings.Contains(k, "/") {
+		name := ""
 		if !strings.Contains(host, ".") {
 			// A configured tracker's name, such as jira: stored by its host.
 			if resolve == nil {
-				return tracker.Ref{}, fmt.Errorf("%q: %q is not a host or a configured tracker", s, host)
+				return tracker.Ref{}, "", fmt.Errorf("%q: %q is not a host or a configured tracker", s, host)
 			}
-			h, err := resolve(host)
+			h, err := resolve(host, k)
 			if err != nil {
-				return tracker.Ref{}, fmt.Errorf("%q: %w", s, err)
+				return tracker.Ref{}, "", fmt.Errorf("%q: %w", s, err)
 			}
-			host = h
+			name, host = host, h
 		}
-		return tracker.Ref{Host: host, Key: k}, nil
+		return tracker.Ref{Host: host, Key: k}, name, nil
 	}
-	return tracker.Ref{}, fmt.Errorf("%q is not a reference (owner/name#number, host/owner/name#number, host/KEY) or an item key", s)
+	return tracker.Ref{}, "", fmt.Errorf("%q is not a reference (owner/name#number, host/owner/name#number, host/KEY) or an item key", s)
 }
 
 func (a *app) items(ctx context.Context, args []string) error {
@@ -857,8 +859,8 @@ func onlyRepo(ctx context.Context, e *engine.Engine) (string, error) {
 func short(sha string) string { return sha[:min(7, len(sha))] }
 
 // trackerNames resolves a configured tracker's name to its host, for references.
-func trackerNames(ctx context.Context, e *engine.Engine) func(string) (string, error) {
-	return func(name string) (string, error) { return e.TrackerHost(ctx, name) }
+func trackerNames(ctx context.Context, e *engine.Engine) func(name, key string) (string, error) {
+	return func(name, key string) (string, error) { return e.TrackerHost(ctx, name, key) }
 }
 
 // featureList says the features a ynh listed, or "none" for one that listed no features.

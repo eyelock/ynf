@@ -41,6 +41,9 @@ type Ticket struct {
 	Repo   string   `json:"repo,omitempty"`
 	State  string   `json:"state"` // open, closed
 	Labels []string `json:"labels"`
+	// Signals are the ids of the signals the ticket holds now, for a tracker whose tickets are
+	// made of them, such as the alerts of one rule.
+	Signals []string `json:"signals,omitempty"`
 	// CheckedAt is when the tracker last checked for the signal, if it says.
 	CheckedAt *time.Time `json:"checked_at,omitempty"`
 }

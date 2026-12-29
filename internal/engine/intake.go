@@ -196,14 +196,19 @@ func (e *Engine) searchGitHub(ctx context.Context, repo string, lane policy.Lane
 	return matched, nil
 }
 
-// searchable is the tracker configured as name, when a lane's intake can use it in a factory
-// enrolling repos repositories.
-func (e *Engine) searchable(name string, repos int) (namedTracker, tracker.Searcher, error) {
-	e.mu.Lock()
-	n, ok := e.named[name]
-	e.mu.Unlock()
+// searchable is the tracker configured as name, when a lane's intake can use it for a repository
+// on the forge at host, in a factory enrolling repos repositories.
+func (e *Engine) searchable(name, host string, repos int) (namedTracker, tracker.Searcher, error) {
+	n, ok := e.namedFor(name)
 	if !ok {
 		return n, nil, fmt.Errorf("no tracker is configured as %q", name)
+	}
+	if n.scan != nil {
+		s, err := e.scanner(name, host)
+		if err != nil {
+			return n, nil, err
+		}
+		n.host, n.tr = host, s
 	}
 	s, ok := n.tr.(tracker.Searcher)
 	if !ok || !s.Searching().Can {
@@ -227,7 +232,7 @@ func (e *Engine) CheckTrackerIntakes(ctx context.Context, f *policy.File) error 
 			if in.Tracker == "" {
 				continue
 			}
-			if _, _, err := e.searchable(in.Tracker, len(enrolled)); err != nil {
+			if _, _, err := e.searchable(in.Tracker, e.forgeHost(), len(enrolled)); err != nil {
 				errs = append(errs, fmt.Errorf("lane %s: %w", lane, err))
 			}
 		}
@@ -242,7 +247,8 @@ func (e *Engine) searchTracker(ctx context.Context, repo string, lane policy.Lan
 	if err != nil {
 		return false, err
 	}
-	n, s, err := e.searchable(name, len(enrolled))
+	host, _ := e.splitRepo(repo)
+	n, s, err := e.searchable(name, host, len(enrolled))
 	if err != nil {
 		return false, fmt.Errorf("lane %s: %w", lane.Name, err)
 	}

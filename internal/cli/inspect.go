@@ -54,11 +54,11 @@ func (a *app) ticket(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	ref, err := parseRef(args[0], e.ForgeHost, trackerNames(ctx, e))
+	ref, name, err := parseRef(args[0], e.ForgeHost, trackerNames(ctx, e))
 	if err != nil {
 		return withCode(ExitUsage, err)
 	}
-	t, text, err := e.Ticket(ctx, ref)
+	t, text, err := e.Ticket(ctx, ref, name)
 	if err != nil {
 		return fmt.Errorf("%s: %w", ref, err)
 	}

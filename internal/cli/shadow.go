@@ -91,7 +91,7 @@ func (a *app) shadowRun(ctx context.Context, args []string) error {
 		req.Repos = append(req.Repos, repo)
 	}
 	for _, t := range tickets {
-		ref, err := parseRef(t, e.ForgeHost, trackerNames(ctx, e))
+		ref, _, err := parseRef(t, e.ForgeHost, trackerNames(ctx, e))
 		if err != nil {
 			return withCode(ExitUsage, err)
 		}

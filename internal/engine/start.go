@@ -24,12 +24,15 @@ const AdhocHost = "adhoc"
 
 // StartRequest is an instruction (ADR-003): take on this one item now.
 type StartRequest struct {
-	Ref    tracker.Ref // the ticket; empty when Prompt is set
-	Prompt string      // ad hoc work, with no ticket
-	Labels []string    // the prompt's labels, as a ticket's would be: what the lane's templates read
-	Repo   string      // owner/name on the forge; a GitHub issue's own repository when empty
-	Lane   string      // empty: the repository's only originate lane
-	Detach bool        // only record it, for a running ynf serve to step
+	Ref tracker.Ref // the ticket; empty when Prompt is set
+	// Tracker is the name the reference gave for its tracker, if any: the ticket is read with that
+	// tracker's settings and a new item records it.
+	Tracker string
+	Prompt  string   // ad hoc work, with no ticket
+	Labels  []string // the prompt's labels, as a ticket's would be: what the lane's templates read
+	Repo    string   // owner/name on the forge; a GitHub issue's own repository when empty
+	Lane    string   // empty: the repository's only originate lane
+	Detach  bool     // only record it, for a running ynf serve to step
 	// Override replaces the item's override for later runs; empty leaves it as it is.
 	Override   item.Override
 	NoOverride bool // remove the item's override
@@ -110,7 +113,7 @@ func (e *Engine) Start(ctx context.Context, req StartRequest) (item.Item, error)
 	if req.Prompt != "" {
 		ticket = facts.Ticket{Key: ref.Key, State: "open", Labels: req.Labels}
 	} else {
-		tr, err := e.tracker(ref)
+		tr, err := e.tracker(ref, req.Tracker)
 		if err != nil {
 			return item.Item{}, refuse("%v", err)
 		}
@@ -148,7 +151,7 @@ func (e *Engine) Start(ctx context.Context, req StartRequest) (item.Item, error)
 
 	now := e.Now()
 	it := item.Item{
-		Key: item.Key(ref), Kind: "originate", Lane: lane.Name, Ticket: ref,
+		Key: item.Key(ref), Kind: "originate", Lane: lane.Name, Ticket: ref, Tracker: req.Tracker,
 		Forge: host, Repo: name, State: item.Intake, Created: now, Updated: now,
 	}
 	if _, n, err := forge.ParseIssueKey(ref.Key); err == nil {
@@ -181,6 +184,7 @@ func (e *Engine) Start(ctx context.Context, req StartRequest) (item.Item, error)
 			return item.Item{}, refuse("%s is already in lane %s", ref, existing.Lane)
 		}
 		it, typ = existing, event.TimerDue // a nudge: step what is there
+		forgetTicket(ctx, ref)             // its own tracker reads it, which may not be this one
 	case err != nil:
 		return item.Item{}, err
 	default:

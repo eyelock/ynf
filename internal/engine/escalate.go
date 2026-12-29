@@ -14,7 +14,8 @@ import (
 
 // tellAPerson is how an escalation reaches a person when the ticket takes no comments: a comment
 // on the pull request once there is one, else one issue per item in the repository the factory
-// names. The issue holds the item, the lane and a link, and nothing of the signal. With no such
+// names. The issue holds the item, the lane and a link; a code scanning job's item and link name
+// the repository and the rule, and no alert's file, line or message is written. With no such
 // repository it reports errNoComments, so the escalation is recorded as not told.
 func (s *step) tellAPerson(it item.Item, lane policy.Lane, commentMarker, comment string) error {
 	e := s.e
@@ -109,10 +110,9 @@ func (e *Engine) EscalationNotes(ctx context.Context, f *policy.File) ([]policy.
 	var out []policy.Problem
 	for _, lane := range f.Names() {
 		for _, in := range f.Lanes[lane].Intake {
-			e.mu.Lock()
-			n, ok := e.named[in.Tracker]
-			e.mu.Unlock()
-			if !ok || tracker.TakesOf(n.tr).Comments {
+			n, ok := e.namedFor(in.Tracker)
+			// Code scanning alerts take no comments; another tracker says.
+			if !ok || n.scan == nil && tracker.TakesOf(n.tr).Comments {
 				continue
 			}
 			out = append(out, policy.Problem{

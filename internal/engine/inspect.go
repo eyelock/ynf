@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/eyelock/ynf/internal/executor"
 	"github.com/eyelock/ynf/internal/facts"
@@ -82,7 +83,56 @@ func (e *Engine) Connections(ctx context.Context) ([]Connection, error) {
 	for _, c := range slices.Clone(out) {
 		out = append(out, Connection{Kind: "tracker", Name: c.Name, Provider: "github", Host: c.Host, OK: c.OK, Detail: "its forge's issues"})
 	}
+	// Code scanning is checked on the repositories whose lanes use it, else on all of them.
+	uses := map[string][]string{}
+	for _, r := range enrolled {
+		rp, err := e.Policy(ctx, r)
+		if err != nil {
+			continue // its lanes are reported elsewhere
+		}
+		for _, lane := range rp.File.Names() {
+			for _, in := range rp.File.Lanes[lane].Intake {
+				if n, ok := e.namedFor(in.Tracker); ok && n.scan != nil && !slices.Contains(uses[in.Tracker], r) {
+					uses[in.Tracker] = append(uses[in.Tracker], r)
+				}
+			}
+		}
+	}
+	scans := slices.Collect(maps.Keys(uses))
+	for name, n := range named {
+		if n.scan != nil && uses[name] == nil {
+			scans = append(scans, name)
+		}
+	}
+	slices.Sort(scans)
+	for _, name := range scans {
+		repos := uses[name]
+		if repos == nil {
+			repos = enrolled
+		}
+		c := Connection{Kind: "tracker", Name: name, Provider: "github", Host: e.forgeHost(), OK: true}
+		var failed []string
+		for _, r := range repos {
+			host, _ := e.splitRepo(r)
+			c.Host = host
+			s, err := e.scanner(name, host)
+			if err == nil {
+				err = s.Check(ctx, r)
+			}
+			if err != nil {
+				failed = append(failed, err.Error())
+			}
+		}
+		c.Detail = "reads code scanning alerts of " + strings.Join(repos, ", ")
+		if failed != nil {
+			c.OK, c.Detail = false, strings.Join(failed, "; ")
+		}
+		out = append(out, c)
+	}
 	for _, name := range slices.Sorted(maps.Keys(named)) {
+		if named[name].scan != nil {
+			continue
+		}
 		host := named[name].host
 		c := Connection{Kind: "tracker", Name: name, Provider: providerOf(fp.File.Trackers, name), Host: host, OK: true, Detail: "configured"}
 		tr, err := e.instance(tracker.Ref{Host: host}, name)
@@ -108,8 +158,8 @@ func (e *Engine) Connections(ctx context.Context) ([]Connection, error) {
 
 // Ticket reads a ticket through its tracker, as start would, without starting anything: for
 // checking a tracker is set up before work depends on it.
-func (e *Engine) Ticket(ctx context.Context, ref tracker.Ref) (facts.Ticket, tracker.Text, error) {
-	tr, err := e.tracker(ref)
+func (e *Engine) Ticket(ctx context.Context, ref tracker.Ref, name string) (facts.Ticket, tracker.Text, error) {
+	tr, err := e.tracker(ref, name)
 	if err != nil {
 		return facts.Ticket{}, tracker.Text{}, err
 	}
