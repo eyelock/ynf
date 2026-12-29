@@ -36,215 +36,68 @@
     },
     "trackers": {
       "type": "object",
-      "description": "Tracker instances by name (ADR-003), declared only here: they carry credentials and name servers ynf starts. A reference may use the name (jira/PLAT-881); items are stored by the tracker's host.",
+      "description": "Tracker instances by name (ADR-003), declared only here: they carry credentials and name the servers and programs ynf starts. A reference may use the name (jira/PLAT-881); items are stored by the tracker's host.",
       "additionalProperties": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "provider"
         ],
-        "if": {
-          "properties": {
-            "provider": {
-              "const": "github"
-            }
-          }
-        },
-        "then": {
-          "required": [
-            "source"
-          ],
-          "properties": {
-            "site": false,
-            "server": false,
-            "get": false,
-            "comment": false,
-            "label": false,
-            "done": false,
-            "search": false,
-            "hits": false,
-            "fields": false,
-            "closed_when": false
-          }
-        },
-        "else": {
-          "required": [
-            "site",
-            "server",
-            "get",
-            "fields"
-          ],
-          "properties": {
-            "source": false,
-            "min_severity": false,
-            "group_by": false
-          }
-        },
-        "dependentRequired": {
-          "search": [
-            "hits"
-          ],
-          "hits": [
-            "search"
-          ]
-        },
         "properties": {
           "provider": {
             "enum": [
               "mcp",
+              "command",
               "github"
-            ],
-            "description": "mcp: a tracker with an MCP server, called directly, with no model. github: a source of work on a repository's own forge, read with ynf's token for it."
-          },
-          "source": {
-            "const": "code-scanning",
-            "description": "With provider: github, what is read: code-scanning alerts."
-          },
-          "min_severity": {
-            "enum": [
-              "low",
-              "medium",
-              "high",
-              "critical"
-            ],
-            "description": "With source: code-scanning, the lowest security severity level taken; default high. An alert with no security severity level is left out."
-          },
-          "group_by": {
-            "enum": [
-              "rule",
-              "alert"
-            ],
-            "description": "With source: code-scanning, what one job holds: every alert of a rule (the default), or one alert."
-          },
-          "site": {
-            "type": "string",
-            "pattern": "^https?://[^/]+/?$",
-            "description": "The tracker's web address; its host names it in item keys."
-          },
-          "server": {
-            "type": "object",
-            "additionalProperties": false,
-            "description": "The MCP server: a command that speaks MCP on stdio, or a URL.",
-            "properties": {
-              "command": {
-                "type": "array",
-                "minItems": 1,
-                "items": {
-                  "type": "string"
-                },
-                "description": "Started with only PATH, HOME, YNR_RESOURCE_ATTRIBUTES when ynf has it, and the variables in env."
-              },
-              "env": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "pattern": "^[A-Z_][A-Z0-9_]*$"
-                },
-                "description": "ynf's credentials for this tracker, by name, passed to the command."
-              },
-              "url": {
-                "type": "string",
-                "pattern": "^https?://"
-              },
-              "token_env": {
-                "type": "string",
-                "pattern": "^[A-Z_][A-Z0-9_]*$",
-                "description": "The variable holding the URL's bearer token."
-              }
-            }
-          },
-          "get": {
-            "$ref": "#/$defs/call"
-          },
-          "comment": {
-            "$ref": "#/$defs/call",
-            "description": "The tool that comments on a ticket. Without it the tracker takes no comments, and an escalation before there is a pull request goes to the escalations repository."
-          },
-          "label": {
-            "$ref": "#/$defs/call",
-            "description": "The tool that labels a ticket. Without it the tracker takes no labels."
-          },
-          "done": {
-            "enum": [
-              "merged",
-              "cleared"
-            ],
-            "description": "When the work is finished: merged (the default), when the pull request merges; cleared, when after the merge the ticket is closed or gone."
-          },
-          "recheck_after": {
-            "type": "string",
-            "pattern": "^([0-9]+d|([0-9]+(\\.[0-9]+)?(ms|s|m|h))+)$",
-            "description": "With done: cleared, or source: code-scanning, how long after a merge the ticket may stay open before a new round; default 24h."
-          },
-          "search": {
-            "$ref": "#/$defs/call",
-            "description": "The tool that finds work, for lanes with a tracker intake; with it, hits. In its arguments {repo} is replaced by the repository, and a string that is exactly {page} by the next page."
-          },
-          "hits": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "list",
-              "key"
-            ],
-            "description": "CEL over the search tool's result.",
-            "properties": {
-              "list": {
-                "type": "string",
-                "description": "The list of hits, from result."
-              },
-              "key": {
-                "type": "string",
-                "description": "A hit's ticket key, from hit."
-              },
-              "next": {
-                "type": "string",
-                "description": "The next page, from result: null or \"\" after the last. At most 10 pages are read."
-              }
-            }
-          },
-          "fields": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "title",
-              "labels",
-              "status"
-            ],
-            "description": "CEL over the get tool's result, bound to result.",
-            "properties": {
-              "title": {
-                "type": "string"
-              },
-              "body": {
-                "type": "string"
-              },
-              "labels": {
-                "type": "string",
-                "description": "A list of strings."
-              },
-              "status": {
-                "type": "string"
-              },
-              "repo": {
-                "type": "string",
-                "description": "The repository the ticket names for its code, from a structured field (a label, a component, a custom field), never its text. When set, it must agree with where the code is sent."
-              },
-              "checked_at": {
-                "type": "string",
-                "description": "With done: cleared, when the signal was last checked, as an RFC 3339 time or null. A new round then also waits for a check later than the merge."
-              },
-              "comments": {
-                "type": "string",
-                "description": "A list of strings: the text of each of the ticket's comments. When set, ynf posts a comment only if none already contains its marker, so a retried step never comments twice. Without it ynf cannot tell, and may comment twice."
-              }
-            }
-          },
-          "closed_when": {
-            "type": "string",
-            "description": "CEL over status and labels: true means the ticket is closed."
+            ]
           }
-        }
+        },
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "provider"
+              ],
+              "properties": {
+                "provider": {
+                  "const": "mcp"
+                }
+              }
+            },
+            "then": {
+              "$ref": "#/$defs/mcpTracker"
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "provider"
+              ],
+              "properties": {
+                "provider": {
+                  "const": "command"
+                }
+              }
+            },
+            "then": {
+              "$ref": "#/$defs/commandTracker"
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "provider"
+              ],
+              "properties": {
+                "provider": {
+                  "const": "github"
+                }
+              }
+            },
+            "then": {
+              "$ref": "#/$defs/codeScanningTracker"
+            }
+          }
+        ]
       }
     },
     "escalations": {
@@ -310,6 +163,256 @@
         "args": {
           "type": "object",
           "description": "Its arguments. A string that is exactly {add}, {remove} or {labels} becomes that list; {key} and {text} are replaced inside any string."
+        }
+      }
+    },
+    "mcpTracker": {
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "site",
+        "server",
+        "get",
+        "fields"
+      ],
+      "dependentRequired": {
+        "search": [
+          "hits"
+        ],
+        "hits": [
+          "search"
+        ]
+      },
+      "properties": {
+        "provider": {
+          "const": "mcp",
+          "description": "mcp: a tracker with an MCP server, called directly, with no model."
+        },
+        "site": {
+          "type": "string",
+          "pattern": "^https?://[^/]+/?$",
+          "description": "The tracker's web address; its host names it in item keys."
+        },
+        "server": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The MCP server: a command that speaks MCP on stdio, or a URL.",
+          "properties": {
+            "command": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              },
+              "description": "Started with only PATH, HOME, YNR_RESOURCE_ATTRIBUTES when ynf has it, and the variables in env."
+            },
+            "env": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Z_][A-Z0-9_]*$"
+              },
+              "description": "ynf's credentials for this tracker, by name, passed to the command."
+            },
+            "url": {
+              "type": "string",
+              "pattern": "^https?://"
+            },
+            "token_env": {
+              "type": "string",
+              "pattern": "^[A-Z_][A-Z0-9_]*$",
+              "description": "The variable holding the URL's bearer token."
+            }
+          }
+        },
+        "get": {
+          "$ref": "#/$defs/call"
+        },
+        "comment": {
+          "$ref": "#/$defs/call",
+          "description": "The tool that comments on a ticket. Without it the tracker takes no comments, and an escalation before there is a pull request goes to the escalations repository."
+        },
+        "label": {
+          "$ref": "#/$defs/call",
+          "description": "The tool that labels a ticket. Without it the tracker takes no labels."
+        },
+        "done": {
+          "enum": [
+            "merged",
+            "cleared"
+          ],
+          "description": "When the work is finished: merged (the default), when the pull request merges; cleared, when after the merge the ticket is closed or gone."
+        },
+        "recheck_after": {
+          "type": "string",
+          "pattern": "^([0-9]+d|([0-9]+(\\.[0-9]+)?(ms|s|m|h))+)$",
+          "description": "With done: cleared, how long after a merge the ticket may stay open before a new round; default 24h."
+        },
+        "search": {
+          "$ref": "#/$defs/call",
+          "description": "The tool that finds work, for lanes with a tracker intake; with it, hits. In its arguments {repo} is replaced by the repository, and a string that is exactly {page} by the next page."
+        },
+        "hits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "list",
+            "key"
+          ],
+          "description": "CEL over the search tool's result.",
+          "properties": {
+            "list": {
+              "type": "string",
+              "description": "The list of hits, from result."
+            },
+            "key": {
+              "type": "string",
+              "description": "A hit's ticket key, from hit."
+            },
+            "next": {
+              "type": "string",
+              "description": "The next page, from result: null or \"\" after the last. At most 10 pages are read."
+            }
+          }
+        },
+        "fields": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "title",
+            "labels",
+            "status"
+          ],
+          "description": "CEL over the get tool's result, bound to result.",
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "body": {
+              "type": "string"
+            },
+            "labels": {
+              "type": "string",
+              "description": "A list of strings."
+            },
+            "status": {
+              "type": "string"
+            },
+            "repo": {
+              "type": "string",
+              "description": "The repository the ticket names for its code, from a structured field (a label, a component, a custom field), never its text. When set, it must agree with where the code is sent."
+            },
+            "checked_at": {
+              "type": "string",
+              "description": "With done: cleared, when the signal was last checked, as an RFC 3339 time or null. A new round then also waits for a check later than the merge."
+            },
+            "comments": {
+              "type": "string",
+              "description": "A list of strings: the text of each of the ticket's comments. When set, ynf posts a comment only if none already contains its marker, so a retried step never comments twice. Without it ynf cannot tell, and may comment twice."
+            }
+          }
+        },
+        "closed_when": {
+          "type": "string",
+          "description": "CEL over status and labels: true means the ticket is closed."
+        }
+      }
+    },
+    "codeScanningTracker": {
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "source"
+      ],
+      "properties": {
+        "provider": {
+          "const": "github",
+          "description": "github: a source of work on a repository's own forge, read with ynf's token for it."
+        },
+        "source": {
+          "const": "code-scanning",
+          "description": "With provider: github, what is read: code-scanning alerts."
+        },
+        "min_severity": {
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "critical"
+          ],
+          "description": "With source: code-scanning, the lowest security severity level taken; default high. An alert with no security severity level is left out."
+        },
+        "group_by": {
+          "enum": [
+            "rule",
+            "alert"
+          ],
+          "description": "With source: code-scanning, what one job holds: every alert of a rule (the default), or one alert."
+        },
+        "recheck_after": {
+          "type": "string",
+          "pattern": "^([0-9]+d|([0-9]+(\\.[0-9]+)?(ms|s|m|h))+)$",
+          "description": "How long after a merge the ticket may stay open before a new round; default 24h."
+        }
+      }
+    },
+    "commandTracker": {
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "site",
+        "command"
+      ],
+      "properties": {
+        "provider": {
+          "const": "command",
+          "description": "command: a program of yours, run once for each call, with no MCP server."
+        },
+        "site": {
+          "type": "string",
+          "pattern": "^https?://[^/]+/?$",
+          "description": "The tracker's web address; its host names it in item keys."
+        },
+        "command": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The program and its first arguments, run without a shell; ynf adds the operation and its argument. JSON goes in on stdin and comes out on stdout (command-tracker.schema.json). It gets only PATH, HOME, YNR_RESOURCE_ATTRIBUTES and the trace context when ynf has them, and the variables in env."
+        },
+        "env": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z_][A-Z0-9_]*$"
+          },
+          "description": "ynf's credentials for this tracker, by name, passed to the command."
+        },
+        "comment": {
+          "type": "boolean",
+          "description": "Whether the command takes comment. Without it the tracker takes no comments, and an escalation before there is a pull request goes to the escalations repository."
+        },
+        "label": {
+          "type": "boolean",
+          "description": "Whether the command takes label. Without it the tracker takes no labels."
+        },
+        "done": {
+          "enum": [
+            "merged",
+            "cleared"
+          ],
+          "description": "When the work is finished: merged (the default), when the pull request merges; cleared, when after the merge the ticket is closed or gone."
+        },
+        "recheck_after": {
+          "type": "string",
+          "pattern": "^([0-9]+d|([0-9]+(\\.[0-9]+)?(ms|s|m|h))+)$",
+          "description": "With done: cleared, how long after a merge the ticket may stay open before a new round; default 24h."
+        },
+        "reports_checked_at": {
+          "type": "boolean",
+          "description": "With done: cleared, whether get says when the signal was last checked (checked_at). A new round then also waits for a check later than the merge."
         }
       }
     }

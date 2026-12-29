@@ -1,8 +1,9 @@
 # Connect a tracker
 
-Take on tickets from a tracker that isn't a forge, such as JIRA Cloud or Data Center, through the
-tracker's MCP server. ynf calls the server's tools itself, with its own credentials and no model:
-reading a ticket, commenting on it, labelling it and searching for tickets are plain tool calls.
+Take on tickets from a source that isn't a forge. ynf reaches it itself, with its own
+credentials and no model, in one of two ways: through the tracker's MCP server, as for JIRA Cloud
+or Data Center below, or, for a source with no MCP server, by
+[running a command of yours](#a-source-with-no-mcp-server-a-command).
 
 ## Declare it
 
@@ -96,6 +97,44 @@ intake:
 With more than one repository enrolled, the search must say whose work it finds: put `{repo}` in
 one of its arguments, or map `fields.repo`. `ynf lanes validate --repo <owner/name>` checks this,
 and `ynf sweep --now` looks without waiting. See [Intake](../reference/lanes.md#intake).
+
+## A source with no MCP server: a command
+
+Write a program that answers for your source, and declare it:
+
+```yaml
+trackers:
+  alerts:
+    provider: command
+    site: https://alerts.example.com
+    command: [alerts-tracker]                 # ynf adds the operation and its argument
+    env: [ALERTS_TOKEN]                       # and it also gets PATH and HOME
+    comment: true                             # it takes comment
+    label: true                               # it takes label
+    done: cleared                             # optional: see above
+    reports_checked_at: true                  # with cleared, if get gives checked_at
+```
+
+ynf runs the program once for each call, without a shell, with JSON on stdin and stdout to the
+[published schema](../schema/command-tracker.schema.json):
+
+| Run | stdin | stdout |
+|---|---|---|
+| `alerts-tracker search github.com/example-org/payments` | `{"repo": "github.com/example-org/payments"}` | `{"jobs": [{"key": "A-1", "signals": ["s1"]}]}`; `signals` is optional |
+| `alerts-tracker get A-1` | `{"key": "A-1"}` | `{"ticket": {"title": "…", "state": "open", "labels": []}}`, with optional `body`, `url`, `repo` and `checked_at`; `{"ticket": null}` when there is none |
+| `alerts-tracker comment A-1` | `{"key": "A-1", "marker": "<!-- … -->", "text": "…"}` | `{}` |
+| `alerts-tracker label A-1` | `{"key": "A-1", "add": ["…"], "remove": []}` | `{}` |
+
+- `search` answers for one repository, named as `host/owner/name`. No work is an empty list.
+- `comment` posts `text` only if no comment on the ticket already contains `marker`, so a retried
+  step never comments twice.
+- A non-zero exit is an error, never an empty result, and so is output the schema does not allow.
+  The end of what the program wrote on stderr is shown with the error.
+- The program gets PATH, HOME, the variables named in `env` and, when ynf has them,
+  `YNR_RESOURCE_ATTRIBUTES` and the trace context: nothing else of ynf's environment.
+
+`ynf trackers` checks the program is there without running it; `ynf ticket alerts/A-1` runs
+`get`.
 
 ## Start work on a ticket
 

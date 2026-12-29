@@ -252,11 +252,16 @@ func (e *Engine) searchTracker(ctx context.Context, repo string, lane policy.Lan
 	if err != nil {
 		return false, fmt.Errorf("lane %s: %w", lane.Name, err)
 	}
+	asked := repo
+	if s.Searching().FullNames {
+		host, owned := e.splitRepo(repo)
+		asked = host + "/" + owned
+	}
 	var jobs []tracker.Job
 	truncated := false
 	_, err = telemetry.Call(ctx, e.Telemetry, telemetry.CallSystemTracker, "search", func(ctx context.Context) (struct{}, error) {
 		var err error
-		if jobs, err = s.Search(ctx, repo); errors.Is(err, tracker.ErrMorePages) {
+		if jobs, err = s.Search(ctx, asked); errors.Is(err, tracker.ErrMorePages) {
 			truncated, err = true, nil
 		}
 		return struct{}{}, err

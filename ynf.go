@@ -19,6 +19,12 @@ var ConfigSchema []byte
 //go:embed docs/schema/factory.schema.json
 var FactorySchema []byte
 
+// CommandTrackerSchema is docs/schema/command-tracker.schema.json, the JSON a command tracker's
+// command reads on stdin and writes on stdout.
+//
+//go:embed docs/schema/command-tracker.schema.json
+var CommandTrackerSchema []byte
+
 // Version is set at build time with -ldflags "-X github.com/eyelock/ynf.Version=...".
 var Version = "dev"
 

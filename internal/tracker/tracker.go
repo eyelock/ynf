@@ -47,6 +47,9 @@ type Search struct {
 	Scoped bool
 	// NamesRepo is whether a ticket says which repository its code goes to.
 	NamesRepo bool
+	// FullNames is whether the search is asked with host/owner/name, on the default forge too,
+	// rather than the name the repository is enrolled by.
+	FullNames bool
 }
 
 // ErrMorePages means a search stopped at its page limit: the jobs returned with it are good, and

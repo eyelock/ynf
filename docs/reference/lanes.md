@@ -76,15 +76,17 @@ intake:
 
 - **`github.search`** is a search of the repository's forge for issues, or for pull requests in an
   `adopt` lane.
-- **`tracker`** names a tracker that can search: one of the configuration repository's that has
-  [`search` and `hits`](configuration.md#the-configuration-repository), or `ghcodescan`, the
-  built-in code scanning tracker, which needs no declaring. The lane holds no query: finding,
-  filtering and grouping the work are the tracker's. The item records the tracker's name; if that
-  name is later removed, the tracker declared for the ticket's host is used. A code scanning job
-  falls back to `ghcodescan` instead. The item is still keyed by host and ticket key. An `adopt`
-  lane cannot have one. With more than one repository enrolled, the tracker must say whose each job
-  is: a `{repo}` argument of `search`, or a mapped `fields.repo`. A job whose ticket names another
-  repository is left alone.
+- **`tracker`** names a tracker that can search: one of the configuration repository's (an `mcp`
+  tracker with [`search` and `hits`](configuration.md#the-configuration-repository), or any
+  `command` tracker), or `ghcodescan`, the built-in code scanning tracker, which needs no
+  declaring. The lane holds no query: finding, filtering and grouping the work are the tracker's.
+  The item records the tracker's name; if that name is later removed, the tracker declared for the
+  ticket's host is used. A code scanning job falls back to `ghcodescan` instead. The item is still
+  keyed by host and ticket key. An `adopt` lane cannot have one. With more than one repository
+  enrolled, an `mcp` tracker must say whose each job is: a `{repo}` argument of `search`, or a
+  mapped `fields.repo`. A `command` tracker needs neither, as each of its searches names one
+  repository, and nor does a code scanning tracker. A job whose ticket names another repository is
+  left alone.
 - **`jira.search`** is accepted and skipped, and `ynf lanes validate` says to use `tracker`
   instead.
 
@@ -131,7 +133,9 @@ ticket being closed (`closed_when`) or gone:
    `sweep --until-settled` and as merged in stats.
 2. Signal gone: the item is `done`.
 3. Still there once `recheck_after` (default `24h`) has passed since the merge, and, for a
-   tracker that maps `fields.checked_at`, after a check later than the merge: a new round. It is a
+   tracker that says when the signal was last checked (an `mcp` tracker that maps
+   `fields.checked_at`, a `command` tracker with `reports_checked_at: true`), after a check later
+   than the merge: a new round. It is a
    new item, `<key>/round-2`, with its own branch (`ynf/plat-881-round-2`), told which pull
    request did not clear the signal, and made once. The first item stays `merged`, with its
    history.
@@ -144,7 +148,7 @@ A search that finds a job which already has an item looks at its latest round:
 |---|---|
 | In progress, `merged`, `escalated`, `quarantined` or `ignored` | Nothing |
 | `done`, or closed because the signal cleared before a pull request | A new round, when the ticket reads as open |
-| Pull request closed unmerged | Nothing, unless the job has a signal that item never saw. An `mcp` tracker's jobs carry no signals, so never; a [code scanning](configuration.md#the-configuration-repository) job's signals are its alerts |
+| Pull request closed unmerged | Nothing, unless the job has a signal that item never saw. An `mcp` tracker's jobs carry no signals, so never; a `command` tracker's carry those its `search` gives; a [code scanning](configuration.md#the-configuration-repository) job's signals are its alerts |
 
 ## Telling a person
 

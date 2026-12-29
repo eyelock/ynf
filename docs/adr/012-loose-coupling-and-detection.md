@@ -22,7 +22,7 @@ providers behind them, never assumptions in the core.
 |---|---|---|
 | Runner | `ynh` (ynh agent run), `command` (any command) | a `RunSpec` in, a `RunResult` with a ynf **outcome** out |
 | Executor (ADR-007) | `process`, `docker`, `inline` | a run started, supervised and stopped |
-| Tracker (ADR-003) | `github`, `mcp`, `adhoc` | `get`, `comment`, `label`, and `search` where offered |
+| Tracker (ADR-003) | `github`, `mcp`, `command`, `adhoc` | `get`, `comment`, `label`, and `search` where offered |
 | Forge (ADR-003) | `github` | pull requests, checks, reviews, branches and files |
 | Memory (ADR-008) | `ynm`, `none` | `Remember(record)`, `Recall(subject)` for people |
 
@@ -96,7 +96,7 @@ environment's business, and a second way to say it is a second thing to get wron
 | runner `ynh` | `ynh` is on `PATH` and `ynh version --format json` is in the supported range |
 | memory `ynm` | `ynm` is on `PATH`, and a store is present: ynf looks where ynm itself writes, in ynm's order: the project store, a `.ynm/` at the root of the git repository the directory ynm runs from (`memory.cwd`, else where ynf runs) is in, or at the main repository's root for a linked worktree; then the user's store, `$YNM_HOME` when that is set and `~/.ynm/` only when it is not. The search never walks above the repository root, outside a repository there is no project store, and `~/.ynm/` is never found as a project store, nor consulted when `YNM_HOME` is set, even if that folder is missing. With the binary but no store, memory stays off and `ynf doctor` says why. A hosted ynm is configured (`memory.transport: http`), never detected |
 | `ynr` (optional) | `ynr` is on `PATH` and `ynr info --format json` answers with a version. Detecting it starts nothing: `ynf doctor` shows it, and only the telemetry configuration starts `ynr serve` (ADR-009, ADR-011) |
-| tracker and forge `github` for github.com | always available; any other instance, GitHub Enterprise Server or an `mcp` tracker, is configured, never detected |
+| tracker and forge `github` for github.com | always available; any other instance, GitHub Enterprise Server or an `mcp` or `command` tracker, is configured, never detected |
 
 Detection decides what ynf may use; configuration decides what runs. ynr is the case that shows
 it: it is detected the way ynh is, and unlike ynh nothing uses it by being found, because a

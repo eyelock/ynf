@@ -206,6 +206,16 @@ always read at its root, from its default branch. The factory folder holds:
   With `cleared`, `recheck_after` (a duration, default `24h`) is how long after a merge the ticket
   may stay open before a new round, and `fields.checked_at`, an RFC 3339 time or null, says when
   the signal was last checked, so a new round also waits for a check later than the merge.
+  A source with no MCP server is declared with `provider: command`: its `site`, its `command`
+  (a program and its first arguments) and the `env` it is given; `comment: true` and
+  `label: true` where it takes those writes; `done` and `recheck_after` as above, with
+  `reports_checked_at: true` where its `get` says when the signal was last checked. ynf runs
+  `<command> search <host/owner/name>`, `get <key>`, `comment <key>` and `label <key>` without a
+  shell, once for each call, with JSON on stdin and stdout to
+  [`command-tracker.schema.json`](../schema/command-tracker.schema.json). The program gets only
+  PATH, HOME, the variables in `env` and, when ynf has them, `YNR_RESOURCE_ATTRIBUTES` and the
+  trace context. A non-zero exit is an error, never an empty result. It can always search. See
+  [Connect a tracker](../how-to/connect-a-tracker.md#a-source-with-no-mcp-server-a-command).
   A tracker with `provider: github` and `source: code-scanning` takes the code scanning alerts of
   each enrolled repository, through that repository's forge and ynf's token for it, and has none
   of the settings above but `recheck_after`: `min_severity` (`low`, `medium`, `high`, the default,

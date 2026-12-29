@@ -1,0 +1,204 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://eyelock.github.io/ynf/schema/command-tracker.schema.json",
+  "title": "ynf command tracker",
+  "description": "What a command tracker's command reads on stdin and writes on stdout, for a tracker with provider: command in factory.yaml. ynf runs '<command> search <host/owner/name>', '<command> get <key>', and, where declared, '<command> comment <key>' and '<command> label <key>', each once per call and without a shell. Exit 0 with one JSON value; any other exit is an error, never an empty result.",
+  "$defs": {
+    "searchInput": {
+      "description": "stdin of search.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repo"
+      ],
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "The repository whose work is asked for, as host/owner/name."
+        }
+      }
+    },
+    "searchOutput": {
+      "description": "stdout of search. No work is an empty list.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "jobs"
+      ],
+      "properties": {
+        "jobs": {
+          "type": "array",
+          "items": {
+            "description": "One item of work.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key"
+            ],
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The tracker's own key, the same each time the same work is found; no spaces or control characters."
+              },
+              "signals": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "The ids of the signals in the job, such as the alerts of one rule."
+              }
+            }
+          }
+        }
+      }
+    },
+    "getInput": {
+      "description": "stdin of get.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "getOutput": {
+      "description": "stdout of get.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ticket"
+      ],
+      "properties": {
+        "ticket": {
+          "description": "The ticket, or null when the tracker has none of this key.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "description": "A ticket.",
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "title",
+                "state",
+                "labels"
+              ],
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "url": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^(https?://|$)",
+                  "description": "The ticket's web page."
+                },
+                "state": {
+                  "enum": [
+                    "open",
+                    "closed"
+                  ]
+                },
+                "labels": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "repo": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The repository the ticket names for its code, from a structured field, never its text. When set, it must agree with where the code is sent."
+                },
+                "checked_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "When the signal was last checked, as an RFC 3339 time. Only with reports_checked_at."
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "commentInput": {
+      "description": "stdin of comment. Post text unless a comment on the ticket already contains marker, so a retried step never comments twice.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "marker",
+        "text"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "marker": {
+          "type": "string",
+          "minLength": 1
+        },
+        "text": {
+          "type": "string",
+          "description": "The comment, with the marker in it."
+        }
+      }
+    },
+    "labelInput": {
+      "description": "stdin of label. Adding a label the ticket has, or removing one it has not, is not an error.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "add",
+        "remove"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "add": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "remove": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "writeOutput": {
+      "description": "stdout of comment and label: an empty object.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {}
+    }
+  }
+}
