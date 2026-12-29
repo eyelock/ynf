@@ -52,10 +52,12 @@ request. The host is the forge's own, so an issue on GitHub Enterprise Server is
 | `ynf sweep [--now] [--until-settled] [--timeout 20m] [--interval 15s] [--lane <name>]...` | Runs every lane's searches that are due ([`every` or `cron`](lanes.md#intake)), then steps every due item. `--now` looks at every intake, on the first pass. With `--until-settled`, repeats until every item is settled or the timeout passes. A lane whose intakes were all looked at and found nothing says so in one log line, `lane <name>: no matching items`, with `(GitHub search can lag a newly added label by a minute)` after a GitHub search, once until it finds something again; a paused or switched-off lane says nothing. The exit code is unchanged. `handle` on a `schedule` or `workflow_dispatch` event does the same. |
 | `ynf serve [--listen <addr>] [--webhook-secret-env <var>] [--start-token-env <var>] [--lane <name>]...` | `sweep` every minute, until interrupted, so an intake is looked at no more often than its `every`, or at the times of its `cron`, except [after a webhook](lanes.md#intake). With `--listen`, also receives GitHub webhooks at `POST /webhook/github` (and `GET /healthz`): each is verified against the secret in `--webhook-secret-env` (default `YNF_WEBHOOK_SECRET`; serve refuses to listen without one), de-duplicated by delivery id, and handled in order. A webhook is a hint: facts are probed fresh. When the variable named by `--start-token-env` (default `YNF_START_TOKEN`) is set, `POST /start` takes the same instruction as `ynf start --detach`, as JSON (`{"ref": …}` or `{"prompt": …, "repo": …, "labels": […]}`, with an optional `"lane"`, and `"vendor"`, `"model"`, `"effort"` or `"no_override": true` as the command's flags), from callers presenting that token as a bearer token: `202` with the item, `422` when refused; a refusal with a [`reason`](#exit-codes) is `{"error": {"reason": …, "message": …}}`. Without the variable the endpoint does not exist. |
 | `ynf handle --github-event <file> --github-event-name <name> [--lane <name>]...` | The CI-native host: handle one GitHub event, as a workflow's trigger gives it (`GITHUB_EVENT_PATH`, `GITHUB_EVENT_NAME`). A `schedule` or `workflow_dispatch` event runs the reconciliation sweep. `--lane`, repeatable, limits it as it does `sweep`: the sweep and its due items act on those lanes only, and an issue or pull request event steps only its items in those lanes. A workflow can run one lane on its own schedule. |
-| `ynf items ls` | Every tracked item: lane, state, pull request, reason. |
+| `ynf items ls [--all]` | Every tracked item but the [dismissed](#dismissing-an-item) ones: lane, state, pull request, reason. `--all` lists those too. |
 | `ynf items show <item>` | The item document, with `override` when a start [gave one](#overriding-a-lane-for-one-ticket), and in `last_run` the `vendor`, `model` and `effort` the last run used (what the agent reported, else what it was asked for; none for a command, or a run that started no agent). Its `reason` is the latest decision's, including one that kept the item where it was, such as `proposed` with "CI pending". A settled item keeps the reason it was settled for. |
 | `ynf items log <item>` | Every decision, run, action and note, in order. |
 | `ynf items retry <item>` | Puts an escalated or quarantined item back to ready, clearing its counters. Refused for an item in any other state, and while another instance holds it. |
+| `ynf items dismiss <item> --reason <text>` | Closes an escalated or quarantined item that needs no one any more. See [Dismissing an item](#dismissing-an-item). |
+| `ynf items dismiss <item> --undo` | Removes a dismissal: the item goes back to the state it was dismissed from. |
 | `ynf items release <item>` | Clears the item's lease, for one left by an instance that died, and makes the item due now so its work restarts at once. A settled item is only unleased. |
 | `ynf pause <lane> --reason <text> [--repo <owner/name>]` | Pauses a lane: its tracked items carry on, but nothing new starts. Recorded with who and why. |
 | `ynf resume <lane> --reason <text> [--repo <owner/name>]` | Resumes a lane, with a reason, also recorded: stop conditions are changed deliberately (ADR-010). |
@@ -320,6 +322,25 @@ which.
 Both print `file`, `saved`, the fields of `factory show --file` for the new text (`fingerprint` of
 the new text) and `notices`, a list of [findings](#findings).
 
+## Dismissing an item
+
+`ynf items dismiss <item> --reason <text>` is for an escalated or quarantined item whose problem
+was dealt with outside ynf. The item becomes `closed`, its timer is cleared and the reason goes in
+its log. In `--format json` the item has `dismissed: {at, reason, from}`; `reason` there is why it
+was dismissed, and the item's own `reason` still says why it was escalated or quarantined.
+
+- Only the store changes. The lane, the tracker and the forge are not read, and no comment or label
+  is written on the ticket.
+- `items ls` leaves the item out. `items ls --all`, `items show` and `items log` still show it.
+- `ynf stats` does not count it as rejected.
+- A search that finds the job again makes a new round only for a signal the item never held.
+- `items retry` refuses it. To take the dismissal back, use `items dismiss <item> --undo`: the item
+  returns to the state it was dismissed from.
+- `--undo` refuses (exit 2) when the job has a later round, and names it. The dismissal stays.
+
+An item with a pull request often needs no command: see
+[When an item is stopped](lanes.md#when-an-item-is-stopped).
+
 ## Features
 
 `ynf --format json version` lists in `features` what this ynf can do that an earlier one could not,
@@ -340,6 +361,7 @@ for a client to check before it calls. Entries are only added. An older ynf has 
 | `factory-init` | `factory init` |
 | `intake-cron` | `cron` in place of `every` on a [lane's intake](lanes.md#intake) |
 | `tracker-code-scanning` | the built-in [`ghcodescan`](configuration.md) tracker of GitHub code scanning alerts |
+| `items-dismiss` | `items dismiss`, `items dismiss --undo`, `items ls --all`, and `dismissed` in an item's JSON |
 | `tracker-command` | [`provider: command`](configuration.md#the-configuration-repository) for a tracker in `factory.yaml` |
 
 ## What the log shows
@@ -351,7 +373,7 @@ Every decision (`decided`: item, event, state, reason), every run (`run started`
 | Code | Meaning |
 |---|---|
 | `0` | Success. |
-| `2` | Usage: an unknown command, flag or item name, `items retry` on an item that is not escalated or quarantined, or a `shadow` command that was refused or named a shadow run, attempt or lane that does not exist. |
+| `2` | Usage: an unknown command, flag or item name, `items retry` or `items dismiss` on an item that is not escalated or quarantined, `items dismiss` with no `--reason`, `--undo` on an item that is not dismissed or whose job has a later round, or a `shadow` command that was refused or named a shadow run, attempt or lane that does not exist. |
 | `20` | An adapter failed: the forge, git, docker or the store. |
 | `30` | The config or a lanes file is invalid, or `doctor` found a problem. |
 | `31` | `sweep --until-settled` timed out before every item settled. |

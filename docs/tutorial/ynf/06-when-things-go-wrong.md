@@ -128,7 +128,8 @@ might still be running. Starting again from a known state is always safe, becaus
 changes a worktree, and only ynf commits and pushes from it.
 
 A lane allows three attempts by default (`attempts`). An item whose runs keep dying is
-**quarantined**: `3 attempts without a finished run`. It then waits for a person.
+**quarantined**: `3 attempts without a finished run`. It then waits for a person, or, if it has a pull request, for
+that to be merged or closed.
 
 ## Retry and release
 

@@ -228,6 +228,37 @@ func TestAPullRequestClosedUnmergedNeedsANewSignal(t *testing.T) {
 	}
 }
 
+// TestADismissedJobNeedsANewSignal: found again, it makes a round only for a signal it never held.
+func TestADismissedJobNeedsANewSignal(t *testing.T) {
+	var sig *signalTracker
+	r := newRounds(t, func(s *searchTracker) tracker.Tracker {
+		sig = &signalTracker{searchTracker: s, done: cleared, signals: []string{"alert-1"}}
+		return sig
+	})
+	r.pass(0)
+	ctx := context.Background()
+	doc, v, err := r.e.Store.Get(ctx, r.get("A-1").Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var it item.Item
+	if err := json.Unmarshal(doc, &it); err != nil {
+		t.Fatal(err)
+	}
+	// As `items dismiss` leaves an item escalated before it had a pull request.
+	it.State, it.PR, it.NextDue = item.Closed, 0, nil
+	it.Dismissed = &item.Dismissal{At: r.e.Now(), Reason: "fixed by hand", From: item.Escalated}
+	b, _ := json.Marshal(it)
+	if _, err := r.e.Store.Put(ctx, it.Key, b, v); err != nil {
+		t.Fatal(err)
+	}
+	r.pass(time.Hour)
+	r.absent("A-1/round-2")
+	sig.signals = []string{"alert-1", "alert-2"}
+	r.pass(time.Hour)
+	r.get("A-1/round-2")
+}
+
 // issueForge is a fakeForge that can open escalation issues.
 type issueForge struct {
 	*fakeForge

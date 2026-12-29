@@ -256,7 +256,7 @@ func (e *Engine) statsOf(ctx context.Context, items []item.Item) ([]Stats, error
 			switch {
 			case merged(it):
 				s.Merged++
-			case it.State == item.Closed:
+			case it.State == item.Closed && it.Dismissed == nil:
 				s.Rejected++
 			}
 		}
@@ -372,7 +372,7 @@ func (e *Engine) addModelStats(ctx context.Context, s *Stats, it item.Item) erro
 		switch {
 		case merged(it):
 			last.Merged++
-		case it.State == item.Closed:
+		case it.State == item.Closed && it.Dismissed == nil:
 			last.Rejected++
 		}
 	}

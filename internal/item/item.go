@@ -88,7 +88,9 @@ type Item struct {
 	// Signals are the ids of the signals the job held when the item was made.
 	Signals []string `json:"signals,omitempty"`
 	// NextRound is the key of the round made because this one's merge did not clear the signal.
-	NextRound string     `json:"next_round,omitempty"`
+	NextRound string `json:"next_round,omitempty"`
+	// Dismissed is set on an escalated or quarantined item a person closed because it needs no one any more.
+	Dismissed *Dismissal `json:"dismissed,omitempty"`
 	NextDue   *time.Time `json:"next_due,omitempty"`
 	Lease     *Lease     `json:"lease,omitempty"`
 	// Trace is where the item's history can be followed in telemetry (ynr ADR-002).
@@ -96,6 +98,21 @@ type Item struct {
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
 }
+
+// Dismissal is why and when a person closed an item, and the state it was in, for the undo. The
+// item's own reason stays: it says what it was escalated or quarantined for.
+type Dismissal struct {
+	At     time.Time `json:"at"`
+	Reason string    `json:"reason"`
+	From   State     `json:"from"`
+}
+
+// Stopped reports whether the item waits for a person to decide.
+func (s State) Stopped() bool { return s == Escalated || s == Quarantined }
+
+// AwaitsPR reports whether a stopped item has a pull request whose merge or closing would finish
+// it. One with MergedAt set has merged already, and the signal did not clear.
+func (it Item) AwaitsPR() bool { return it.State.Stopped() && it.PR > 0 && it.MergedAt == nil }
 
 // NoCI marks a head commit that has had no check or status of any kind since Since.
 type NoCI struct {

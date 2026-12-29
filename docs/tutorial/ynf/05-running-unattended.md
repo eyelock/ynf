@@ -53,8 +53,10 @@ level=INFO msg="lane gofmt: no matching items (GitHub search can lag a newly add
 If you add a label and run `ynf sweep --now` at once, this is also what you see when GitHub's search
 has not caught up yet. Wait a minute and run it again.
 
-An item **settles** when nothing more happens without a person: in review, escalated, quarantined,
-ignored, done or closed. `proposed` isn't settled: CI is still to come.
+An item **settles** when ynf has no more work to do on it without a person or an outside change: in
+review, merged, escalated, quarantined, ignored, done or closed. `proposed` isn't settled: CI is
+still to come. An escalated or quarantined item with a pull request can still finish by itself, when
+that pull request is merged or closed.
 
 ## Until everything settles
 

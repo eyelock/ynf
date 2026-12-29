@@ -78,7 +78,7 @@ func (s *step) newRound(it item.Item) event.Event {
 
 // foundAgain is a search finding a job that already has items. Only a tracker done when the signal
 // clears makes another: after one that finished, when the signal is there again; after a pull
-// request closed unmerged, only for a signal that item never saw. One in progress, escalated or
+// request closed unmerged, or a dismissal, only for a signal that item never saw. One in progress, escalated or
 // quarantined is left alone.
 func (e *Engine) foundAgain(ctx context.Context, lane policy.Lane, last item.Item, j tracker.Job) error {
 	tr, err := e.instance(last.Ticket, last.Tracker)
@@ -103,7 +103,7 @@ func (e *Engine) foundAgain(ctx context.Context, lane policy.Lane, last item.Ite
 	case last.State == item.Intake:
 		return e.reschedule(ctx, last)
 	case last.State == item.Done || last.State == item.Closed && last.Cleared:
-	case last.State == item.Closed && last.PR > 0 && slices.ContainsFunc(j.Signals, func(s string) bool { return !slices.Contains(last.Signals, s) }):
+	case last.State == item.Closed && (last.PR > 0 || last.Dismissed != nil) && slices.ContainsFunc(j.Signals, func(s string) bool { return !slices.Contains(last.Signals, s) }):
 		uncleared = last.Uncleared
 	default:
 		return nil

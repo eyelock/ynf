@@ -77,7 +77,8 @@ type decider struct {
 func (d *decider) decide() {
 	it, lane, f, ev := &d.it, d.in.Lane, d.in.Facts, d.in.Event
 
-	if !lane.On() && !it.State.Final() {
+	// A stopped item is left for its person: switching its lane off does not take it away unsaid.
+	if !lane.On() && !it.State.Final() && !it.State.Stopped() {
 		d.to(item.Ignored, "lane %s is switched off", lane.Name)
 		return
 	}
@@ -133,7 +134,10 @@ func (d *decider) decide() {
 	case item.Merged:
 		d.merged()
 
-	case item.Escalated, item.Quarantined, item.Done, item.Closed, item.Ignored:
+	case item.Escalated, item.Quarantined:
+		d.stopped()
+
+	case item.Done, item.Closed, item.Ignored:
 		d.reason = fmt.Sprintf("%s: nothing to do without a human (%s)", it.State, ev.Type)
 		it.NextDue = nil
 	}
@@ -260,21 +264,8 @@ func (d *decider) proposed() {
 	case pr == nil:
 		d.escalate("pull request #%d is gone", it.PR)
 		return
-	case pr.Merged:
-		if d.in.Facts.Done == nil {
-			d.to(item.Done, "#%d merged", pr.Number)
-			return
-		}
-		at := d.now
-		if pr.MergedAt != nil {
-			at = *pr.MergedAt
-		}
-		it.MergedAt = &at
-		d.to(item.Merged, "#%d merged; waiting for the signal to clear", pr.Number)
-		d.wake(0)
-		return
-	case pr.State == "closed":
-		d.to(item.Closed, "#%d closed without merging", pr.Number)
+	case pr.Merged || pr.State == "closed":
+		d.ended(pr)
 		return
 	case it.State == item.InReview && unanswered(pr, it.ChangesActedAt):
 		it.ChangesActedAt = pr.ChangesRequestedAt
@@ -315,6 +306,58 @@ func (d *decider) proposed() {
 			it.CICountedSHA = pr.HeadSHA
 		}
 		d.react("ci_failed", Escalate, "CI failed on the pull request: "+strings.Join(pr.Failed(), ", "))
+	}
+}
+
+// ended finishes an item whose pull request merged or was closed without merging.
+func (d *decider) ended(pr *facts.PR) {
+	if !pr.Merged {
+		d.to(item.Closed, "#%d closed without merging", pr.Number)
+		return
+	}
+	if d.in.Facts.Done == nil {
+		d.to(item.Done, "#%d merged", pr.Number)
+		return
+	}
+	at := d.now
+	if pr.MergedAt != nil {
+		at = *pr.MergedAt
+	}
+	d.it.MergedAt = &at
+	d.to(item.Merged, "#%d merged; waiting for the signal to clear", pr.Number)
+	d.wake(0)
+}
+
+// stopped looks again at an escalated or quarantined item's pull request: merged or closed, the
+// item is finished with no one's help. Otherwise it stays as it is, and no one is told again.
+//
+// On a switched-off lane, a merge whose signal has still to clear leaves the item stopped: as
+// merged, the next step would make it ignored with no one told. It is finished once the ticket is
+// closed, or goes on when the lane is switched back on.
+func (d *decider) stopped() {
+	it, pr := &d.it, d.in.Facts.PR
+	if it.AwaitsPR() && pr != nil && (pr.Merged || pr.State == "closed") {
+		t := d.in.Facts.Ticket
+		switch {
+		case !pr.Merged || d.in.Facts.Done == nil || d.in.Lane.On():
+			d.ended(pr)
+		case t != nil && t.State == "closed":
+			d.to(item.Done, "#%d merged and the signal cleared", pr.Number)
+		default:
+			d.reason = fmt.Sprintf("#%d merged; lane %s is switched off, so the signal is not waited for", pr.Number, d.in.Lane.Name)
+			d.watchPR()
+		}
+		return
+	}
+	d.reason = fmt.Sprintf("%s: nothing to do without a human (%s)", it.State, d.in.Event.Type)
+	it.NextDue = nil
+	d.watchPR()
+}
+
+// watchPR keeps the timer of a stopped item whose pull request is still to merge or close.
+func (d *decider) watchPR() {
+	if d.it.AwaitsPR() {
+		d.wake(d.in.Poll.Review)
 	}
 }
 
@@ -504,6 +547,7 @@ func (d *decider) escalate(format string, args ...any) {
 	d.to(item.Escalated, "%s", reason)
 	d.actions = append(d.actions, Action{Kind: Escalate, Reason: reason})
 	d.it.NextDue = nil
+	d.watchPR()
 }
 
 func (d *decider) quarantine(format string, args ...any) {
@@ -511,6 +555,7 @@ func (d *decider) quarantine(format string, args ...any) {
 	d.to(item.Quarantined, "%s", reason)
 	d.actions = append(d.actions, Action{Kind: Quarantine, Reason: reason})
 	d.it.NextDue = nil
+	d.watchPR()
 }
 
 func (d *decider) to(s item.State, format string, args ...any) {

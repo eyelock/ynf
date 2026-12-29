@@ -3048,3 +3048,46 @@ func TestUntrustedRefusalEndsAsOperatorError(t *testing.T) {
 		t.Fatalf("%s %+v", it.State, it.LastRun)
 	}
 }
+
+// TestAnEscalatedItemIsDoneWhenItsPullRequestMerges: it stays settled and looked at, and the next
+// due step after the merge finishes it with no command.
+func TestAnEscalatedItemIsDoneWhenItsPullRequestMerges(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.f.labels[1] = []string{"ynf:fmt", "pkg:internal/format"}
+	if err := h.e.Sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	h.f.setChecks(101, "failure")
+	h.advance(time.Minute)
+	if _, err := h.e.RunDue(ctx); err != nil {
+		t.Fatal(err)
+	}
+	it := h.item(t, 1)
+	if it.State != item.Escalated || it.PR != 101 || it.NextDue == nil {
+		t.Fatalf("%s pr=%d due=%v (%s)", it.State, it.PR, it.NextDue, it.Reason)
+	}
+	if ok, _ := h.e.Settled(ctx); !ok {
+		t.Fatal("escalated should be settled")
+	}
+	comments := len(h.f.comments)
+
+	h.advance(5 * time.Minute)
+	if n, err := h.e.RunDue(ctx); n != 1 || err != nil {
+		t.Fatalf("open: %d %v", n, err)
+	}
+	if got := h.item(t, 1); got.State != item.Escalated || got.Reason != it.Reason || len(h.f.comments) != comments {
+		t.Fatalf("open: %s (%s), %d comments after %d", got.State, got.Reason, len(h.f.comments), comments)
+	}
+
+	h.f.mu.Lock()
+	h.f.prs[101].Merged, h.f.prs[101].State = true, "closed"
+	h.f.mu.Unlock()
+	h.advance(5 * time.Minute)
+	if _, err := h.e.RunDue(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.item(t, 1); got.State != item.Done {
+		t.Fatalf("merged: %s (%s)", got.State, got.Reason)
+	}
+}

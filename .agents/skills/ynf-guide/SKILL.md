@@ -27,7 +27,7 @@ If `ynf` is missing: `brew install eyelock/tap/ynf`.
 
 `sweep`, `serve`, `start`, `handle` and `shadow run` run agents or commands and can
 spend model tokens. All but `shadow run` can also push branches, open pull requests
-and label or comment on tickets. `items retry|release` and `pause|resume` change a
+and label or comment on tickets. `items retry|release|dismiss` and `pause|resume` change a
 running factory. Say what a command will do and get a yes first. Never add
 `--auto-approve` or `--interactive` unless the user asks: they remove containment
 or approval prompts on this machine.
@@ -60,7 +60,9 @@ An item is named `owner/name#number`.
 - A lane added with `lanes add` is switched off (`enabled: false`).
 - A repository with no CI never reaches `in_review`. The item escalates after the
   lane's `no_ci_after` (30 minutes by default). `ynf doctor` warns about it.
-- `items retry` works only on escalated or quarantined items.
+- `items retry` works only on escalated or quarantined items. When the problem was
+  fixed another way, `items dismiss <item> --reason <text>` closes one (`--undo` takes
+  it back, unless the job has a later round). `items ls` hides dismissed items; `--all` shows them.
 - Set `run.ynh.vendor` on a ynh lane. Without it, current builds run `claude`
   whatever the harness or `YNH_VENDOR` says.
 - `.agents/**` and `.github/workflows/**` are protected paths: no lane can change them.

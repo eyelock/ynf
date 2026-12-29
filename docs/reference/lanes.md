@@ -147,8 +147,31 @@ A search that finds a job which already has an item looks at its latest round:
 | Latest round | What the search does |
 |---|---|
 | In progress, `merged`, `escalated`, `quarantined` or `ignored` | Nothing |
+| [Dismissed](cli.md#dismissing-an-item) | Nothing, unless the job has a signal that item never held |
 | `done`, or closed because the signal cleared before a pull request | A new round, when the ticket reads as open |
 | Pull request closed unmerged | Nothing, unless the job has a signal that item never saw. An `mcp` tracker's jobs carry no signals, so never; a `command` tracker's carry those its `search` gives; a [code scanning](configuration.md#the-configuration-repository) job's signals are its alerts |
+
+## When an item is stopped
+
+An `escalated` or `quarantined` item waits for a person, unless its pull request finishes it. If it
+has a pull request, ynf looks at it again every [`poll.review`](configuration.md), and finishes the item with no command:
+
+| The pull request | The item |
+|---|---|
+| Merged | As from `in_review`: `done`, or `merged` for a tracker done when the signal clears |
+| Closed without merging | `closed`, and `ynf stats` counts it as rejected |
+| Open, or not found | Stays as it is, and no one is told again |
+
+An item escalated because merged fixes did not clear the signal stays `escalated`.
+
+Switching the lane off (or removing it) does not make a stopped item `ignored`. Its pull request
+still finishes it as above, with one exception: for a tracker done when the signal clears, a merge
+leaves the item `escalated` or `quarantined` while the ticket reads as open. It is `done` once the
+ticket is closed, and goes on to `merged` if the lane is switched back on first. The item still counts as settled for `sweep --until-settled`.
+
+- This happens only when `ynf sweep`, `ynf serve` or `ynf handle` runs.
+- An item escalated by an earlier ynf has no timer. A webhook for its pull request finishes it, or
+  [`ynf items dismiss`](cli.md#dismissing-an-item) does.
 
 ## Telling a person
 

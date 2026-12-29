@@ -562,17 +562,44 @@ func parseRef(s, defaultHost string, resolve func(name, key string) (string, err
 
 func (a *app) items(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return withCode(ExitUsage, errors.New("items ls|show|log|retry|release"))
+		return withCode(ExitUsage, errors.New("items ls|show|log|retry|release|dismiss"))
+	}
+	var all, undo bool
+	var reason string
+	switch args[0] {
+	case "ls", "dismiss":
+		fs := a.flags("items " + args[0])
+		if args[0] == "ls" {
+			fs.BoolVar(&all, "all", false, "")
+		} else {
+			fs.StringVar(&reason, "reason", "", "")
+			fs.BoolVar(&undo, "undo", false, "")
+		}
+		rest, err := a.parseAnywhere(fs, args[1:])
+		if err != nil {
+			return err
+		}
+		args = append(args[:1:1], rest...)
 	}
 	e, err := a.engine()
 	if err != nil {
 		return err
 	}
 	if args[0] == "ls" {
-		return a.summary(ctx)
+		return a.list(ctx, all)
 	}
 	if len(args) < 2 {
 		return withCode(ExitUsage, fmt.Errorf("items %s needs an item", args[0]))
+	}
+	if args[0] == "dismiss" {
+		switch {
+		case len(args) > 2:
+			return withCode(ExitUsage, errors.New("items dismiss takes one item"))
+		case undo && reason != "":
+			return withCode(ExitUsage, errors.New("items dismiss --undo takes no --reason"))
+		case !undo && strings.TrimSpace(reason) == "":
+			return withCode(ExitUsage, errors.New("items dismiss needs --reason <text>"))
+		}
 	}
 	k, err := itemKey(ctx, e.Store, args[1], e.ForgeHost, trackerNames(ctx, e))
 	if err != nil {
@@ -602,8 +629,105 @@ func (a *app) items(ctx context.Context, args []string) error {
 		return a.out(log, b.String())
 	case "retry", "release":
 		return a.human(ctx, e, k, args[0])
+	case "dismiss":
+		if undo {
+			return a.undismiss(ctx, e, k)
+		}
+		return a.dismiss(ctx, e, k, reason)
 	}
 	return withCode(ExitUsage, fmt.Errorf("unknown items command %q", args[0]))
+}
+
+// list is `items ls`: dismissed items are left out unless all, which says why each was dismissed.
+func (a *app) list(ctx context.Context, all bool) error {
+	items, err := a.eng.Items(ctx)
+	if err != nil {
+		return err
+	}
+	if !all {
+		items = slices.DeleteFunc(items, func(it item.Item) bool { return it.Dismissed != nil })
+	}
+	text := slices.Clone(items)
+	for i, it := range text {
+		if it.Dismissed != nil {
+			text[i].Reason = "dismissed: " + it.Dismissed.Reason
+		}
+	}
+	return a.out(map[string]any{"items": items}, table(text))
+}
+
+// dismiss closes an escalated or quarantined item that needs no one any more. It changes only the
+// store, so it works when the item's lane, tracker or forge is gone.
+func (a *app) dismiss(ctx context.Context, e *engine.Engine, k, reason string) error {
+	it, v, err := stored(ctx, e, k)
+	if err != nil {
+		return err
+	}
+	if !it.State.Stopped() {
+		return withCode(ExitUsage, fmt.Errorf("%s is %s; dismiss is only for escalated or quarantined items", k, it.State))
+	}
+	if it.Lease.Held(e.Now()) {
+		return fmt.Errorf("%s is being worked on by %s; release it first if that is stale", k, it.Lease.Owner)
+	}
+	it.Dismissed = &item.Dismissal{At: e.Now(), Reason: reason, From: it.State}
+	it.State, it.NextDue, it.Lease = item.Closed, nil, nil
+	return a.putNoted(ctx, e, it, v, map[string]string{"by": "human", "action": "dismiss", "reason": reason}, fmt.Sprintf("%s: dismissed", k))
+}
+
+// undismiss puts a dismissed item back in the state it was dismissed from.
+func (a *app) undismiss(ctx context.Context, e *engine.Engine, k string) error {
+	it, v, err := stored(ctx, e, k)
+	if err != nil {
+		return err
+	}
+	if it.Dismissed == nil {
+		return withCode(ExitUsage, fmt.Errorf("%s is %s and not dismissed; there is nothing to undo", k, it.State))
+	}
+	if it.Lease.Held(e.Now()) {
+		return fmt.Errorf("%s is being worked on by %s; release it first if that is stale", k, it.Lease.Owner)
+	}
+	// A later round has the job's work, so two items must not be live for it.
+	switch later, _, err := lease.Load(ctx, e.Store, it.NextRoundKey()); {
+	case err == nil:
+		return withCode(ExitUsage, fmt.Errorf("%s has a later round, %s; its dismissal stays", k, later.Key))
+	case !errors.Is(err, store.ErrNotFound):
+		return err
+	}
+	it.State, it.Dismissed, it.Lease = it.Dismissed.From, nil, nil
+	if it.AwaitsPR() {
+		now := e.Now()
+		it.NextDue = &now
+	}
+	return a.putNoted(ctx, e, it, v, map[string]string{"by": "human", "action": "undo dismiss"}, fmt.Sprintf("%s: back to %s", k, it.State))
+}
+
+func stored(ctx context.Context, e *engine.Engine, k string) (item.Item, string, error) {
+	var it item.Item
+	doc, v, err := e.Store.Get(ctx, k)
+	if err != nil {
+		return it, v, err
+	}
+	return it, v, json.Unmarshal(doc, &it)
+}
+
+// putNoted writes an item a person changed, sets or clears its timer to match, and logs the note.
+func (a *app) putNoted(ctx context.Context, e *engine.Engine, it item.Item, v string, note map[string]string, said string) error {
+	b, _ := json.Marshal(it)
+	if _, err := e.Store.Put(ctx, it.Key, b, v); err != nil {
+		return err
+	}
+	var due time.Time
+	if it.NextDue != nil {
+		due = *it.NextDue
+	}
+	if err := e.Store.Schedule(ctx, it.Key, due); err != nil {
+		return err
+	}
+	body, _ := json.Marshal(note)
+	if err := e.Store.Append(ctx, it.Key, store.LogEntry{ID: e.NewID(), Time: e.Now(), Kind: "note", Body: body}); err != nil {
+		return err
+	}
+	return a.out(it, said)
 }
 
 // human applies an operator's decision: retry puts an escalated or quarantined item back to ready;
