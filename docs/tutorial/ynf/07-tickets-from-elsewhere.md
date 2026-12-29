@@ -203,8 +203,10 @@ repositories.
 
 ## What you know now
 
-- A **tracker** that isn't GitHub is declared in the configuration repository, reached through its
-  MCP server, and read with CEL `fields`. ynf calls its tools itself, with no model.
+- A **tracker** that isn't GitHub is declared in the configuration repository. This one is reached
+  through its MCP server and read with CEL `fields`: ynf calls its tools itself, with no model. A
+  source with no MCP server can be a
+  [command of yours](../../how-to/connect-a-tracker.md#a-source-with-no-mcp-server-a-command).
 - `ynf ticket` shows what ynf reads from a ticket. Check it before relying on a tracker.
 - A tracker ticket needs `--repo`, and if it names its repository, the two must agree.
 - **Prompts** are work with no ticket. `--label` gives them the labels a lane's runs read.

@@ -18,7 +18,7 @@ the FR/NFR ids from ADR-000 it satisfies.
 | [000](000-requirements.md) | Functional and non-functional requirements cited by the other ADRs |
 | [001](001-positioning-and-the-outer-loop.md) | ynf is the runtime layer of ynh's factory pattern: an event-driven outer loop around `ynh agent run` |
 | [002](002-events-work-items-correlation.md) | One event envelope; work items with a ticket and a code reference, keyed by the system's own host and key; alias keys for correlation |
-| [003](003-intake-adapters.md) | Told when, gets what: instruction, webhook, topic, search and internal intake; tracker and forge ports with `github` and `mcp` providers |
+| [003](003-intake-adapters.md) | Told when, gets what: instruction, webhook, topic, search and internal intake; tracker and forge ports with `github`, `mcp` and `command` providers |
 | [004](004-store-abstraction.md) | A key/value + compare-and-swap store port with SQLite, S3 and DynamoDB providers |
 | [005](005-claims-leases-fencing.md) | Exclusive claims: leases with an epoch, heartbeats, fencing, capped retries, restart on reclaim |
 | [006](006-decider-and-lane-policy.md) | A fixed state machine in code, lanes in YAML with CEL guards; lanes reference ynh focuses and never redefine them |

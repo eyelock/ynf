@@ -986,3 +986,45 @@ func TestDoctorNeedsDockerOnlyForDockerLanes(t *testing.T) {
 		t.Fatalf("inline: %d %s", code, out)
 	}
 }
+
+// TestACommandTracker: a factory's command tracker is checked, reads a ticket by the tracker's
+// name, and finds a lane's work, all by running the command.
+func TestACommandTracker(t *testing.T) {
+	e := setup(t)
+	source := filepath.Join(e.dir, "source")
+	body := "#!/bin/sh\necho \"$@\" >>'" + e.dir + "/asked'\ncase $1 in\n" +
+		"search) echo '{\"jobs\":[{\"key\":\"A-1\"}]}' ;;\n" +
+		"get) echo '{\"ticket\":{\"title\":\"Disk full\",\"state\":\"open\",\"labels\":[\"prod\"]}}' ;;\nesac\n"
+	if err := os.WriteFile(source, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"/repos/o/r/contents/factories/alerts/.agents/factory/factory.yaml": "version: 1\nrepos: [o/r]\ntrackers:\n  alerts: {provider: command, site: https://alerts.example.test, command: [" + source + "]}\n",
+		"/repos/o/r/contents/factories/alerts/.agents/factory/lanes.yaml":   "version: 1\nlanes:\n  alerts:\n    enabled: false\n    kind: originate\n    intake: [{tracker: alerts, every: 1m}]\n    run: {runner: command, command: {argv: [gofmt]}}\n    when: {converged: open_pr}\n",
+	}
+	apiHook = func(w http.ResponseWriter, path string) bool {
+		body, ok := files[path]
+		if ok {
+			_ = json.NewEncoder(w).Encode(map[string]any{"type": "file", "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte(body))})
+		}
+		return ok
+	}
+	t.Cleanup(func() { apiHook = nil })
+	if err := os.WriteFile(e.cfg, []byte("version: 1\nfactory: {repo: o/r, path: factories/alerts}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, stderr := e.run("trackers"); code != 0 || !strings.Contains(out, "its command is found") {
+		t.Fatalf("trackers: %d %s %s", code, out, stderr)
+	}
+	if code, out, stderr := e.run("ticket", "alerts/A-1"); code != 0 || !strings.Contains(out, "Disk full") || !strings.Contains(out, "labels  prod") {
+		t.Fatalf("ticket: %d %s %s", code, out, stderr)
+	}
+	code, out, stderr := e.run("sweep")
+	if code != 0 {
+		t.Fatalf("sweep: %d %s %s", code, out, stderr)
+	}
+	asked, _ := os.ReadFile(filepath.Join(e.dir, "asked"))
+	if !strings.Contains(string(asked), "search 127.0.0.1/o/r\n") {
+		t.Fatalf("asked: %s", asked)
+	}
+}

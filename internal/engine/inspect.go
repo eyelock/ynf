@@ -27,7 +27,8 @@ type Connection struct {
 }
 
 // Checker is a tracker that can check itself without reading a ticket, such as an MCP tracker
-// confirming its server has the tools it is configured to call.
+// confirming its server has the tools it is configured to call, or a command tracker that its
+// command is there.
 type Checker interface {
 	Check(ctx context.Context) error
 }
@@ -94,6 +95,9 @@ func (e *Engine) Connections(ctx context.Context) ([]Connection, error) {
 					c.OK, c.Detail = false, err.Error()
 				} else {
 					c.Detail = "its server has the tools it is configured to call"
+					if c.Provider == "command" {
+						c.Detail = "its command is found"
+					}
 				}
 			}
 		}

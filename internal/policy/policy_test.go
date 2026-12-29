@@ -315,6 +315,29 @@ func TestLoadFactory(t *testing.T) {
 	}
 }
 
+// TestLoadFactoryCommandTracker: a command tracker has its own members, and none of mcp's.
+func TestLoadFactoryCommandTracker(t *testing.T) {
+	doc := func(entry string) []byte {
+		return []byte("version: 1\nrepos: [o/r]\ntrackers:\n  alerts: " + entry + "\n")
+	}
+	if _, err := policy.LoadFactory(doc("{provider: command, site: https://a.example.test, command: [alerts], env: [TOKEN], comment: true, label: false, done: cleared, recheck_after: 1d, reports_checked_at: true}")); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{
+		"{provider: command, site: https://a.example.test}",
+		"{provider: command, site: https://a.example.test, command: []}",
+		"{provider: command, site: https://a.example.test, command: alerts}",
+		"{provider: command, site: https://a.example.test, command: [a], server: {command: [x]}}",
+		"{provider: command, site: https://a.example.test, command: [a], done: later}",
+		"{provider: jira, site: https://a.example.test, command: [a]}",
+		"{site: https://a.example.test, command: [a]}",
+	} {
+		if _, err := policy.LoadFactory(doc(bad)); err == nil {
+			t.Errorf("%s accepted", bad)
+		}
+	}
+}
+
 // TestCheckLabels: a lane's command arguments and sensor scopes must all expand from the labels.
 func TestCheckLabels(t *testing.T) {
 	cmd := policy.Lane{Run: policy.Run{Command: &policy.Command{Argv: []string{"gofmt", "-w", "./{label.pkg}"}}}}
