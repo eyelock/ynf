@@ -117,7 +117,10 @@ exporter, into the folder named; else nowhere, with the no-op providers. In a fa
 collector on, the spool root comes first: ynf writes to the spool whatever the operator set, and the
 operator's endpoint is `ynr serve`'s upstream instead (ynr ADR-004). `ynf serve` looks for a
 spool again once a minute when it found none. The resource is `service.name=ynf`, ynf's version
-and a ULID for each process, and `OTEL_RESOURCE_ATTRIBUTES` is honoured. ynf joins the trace in
+and a ULID for each process, and `OTEL_RESOURCE_ATTRIBUTES` is honoured, merged with the session
+resource variable `YNR_RESOURCE_ATTRIBUTES` as ynr ADR-006 says: the first wins for a key both
+carry, `service.*` in the second is ignored and a pair that cannot be parsed is skipped. ynf starts
+no session, so the runs, containers and tracker servers it starts get the second unchanged. ynf joins the trace in
 `TRACEPARENT` and `TRACESTATE`, else starts one; every process it starts gets them, and every HTTP
 call to ynm carries W3C trace-context headers. The flush at exit is bounded (ForceFlush, the
 spool's Sync, Shutdown, Close), and errors are swallowed: telemetry never changes output or an
@@ -227,3 +230,4 @@ second is recorded on the item as an `operator_error` outcome and escalated.
 ## History
 
 - 2026-10-03: drafted.
+- 2026-12-29: ynf merges `YNR_RESOURCE_ATTRIBUTES` and passes it on (ynf #350).

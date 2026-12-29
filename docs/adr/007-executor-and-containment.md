@@ -181,7 +181,9 @@ an image that keeps its own user (a harness image built by ynh, or a command lan
 `run.command.image_user`) from the image's configured user, resolved through the image's
 `/etc/passwd` when it is a name, which ynf copies out of a container it creates and never starts;
 under `inline` from the run user. A run that writes as the folder's owner has no `uid`. When the collector is on, a run starts
-without the operator's `OTEL_EXPORTER_OTLP_*`, whichever executor it uses.
+without the operator's `OTEL_EXPORTER_OTLP_*`, whichever executor it uses. A run also starts with
+ynf's own `YNR_RESOURCE_ATTRIBUTES`, when it has one, on every executor, and so does the egress
+proxy's container (ADR-011).
 
 **A run that fills its folder must not stall ynf.** Telemetry is never allowed to fail a step, so
 what a run writes into its folder is bounded, and a spool that cannot be written costs the run its
@@ -287,3 +289,4 @@ default; the pull request author stays the owner of record.
 ## History
 
 - 2026-10-03: drafted.
+- 2026-12-29: every executor passes `YNR_RESOURCE_ATTRIBUTES` on (ynf #350).

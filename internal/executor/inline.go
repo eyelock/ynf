@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"syscall"
+
+	"github.com/eyelock/ynf/internal/telemetry"
 )
 
 // Inline runs the runner as a process inside the container ynf itself runs in: the factory image,
@@ -90,6 +92,7 @@ func (in Inline) Run(ctx context.Context, j Job) (Output, error) {
 			env = append(env, k+"="+v)
 		}
 	}
+	env = append(env, telemetry.ChildSessionResource()...)
 	env = appendJobEnv(env, j)
 	set := in.Credential
 	if set == nil {
