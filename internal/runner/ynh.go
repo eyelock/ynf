@@ -31,6 +31,10 @@ var ynhOutcomes = map[int]string{
 	30: Aborted, 31: Aborted,
 }
 
+// ynhAuthFailed is what ynh puts in the reason of a run its model would not authenticate (its
+// WorkerError with Auth set, for claude and codex). ynh gives no structured field for it.
+const ynhAuthFailed = "(authentication failed:"
+
 // ModelHosts are the API hosts each vendor's CLI needs. The egress proxy allows the lane's vendor's
 // without the lane listing them (ADR-007). opencode has none here: its host depends on the model
 // provider it is set up with, so its lane lists it in run.egress.allow.
@@ -206,6 +210,10 @@ func (y YnhRunner) Interpret(exit int, stdout []byte, hostRunDir string) Result 
 		if res.ErrorCode == "untrusted" {
 			r.Outcome = OperatorError
 			r.Detail = "untrusted: " + res.Reason
+		}
+		// Exit 20 is ynh's worker error: only there does the reason speak for the worker itself.
+		if exit == 20 && strings.Contains(res.Reason, ynhAuthFailed) {
+			r.Outcome, r.Blocked = OperatorError, BlockedKeyRejected
 		}
 		if res.Model != "" {
 			r.Model = res.Backend + "/" + res.Model

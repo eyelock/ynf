@@ -24,6 +24,13 @@ const (
 	Aborted       = "aborted"
 )
 
+// Why a run is stopped for a person rather than judged by the lane (Result.Blocked). The outcome is
+// operator_error either way: no run of the agent failed, so nothing is retried or counted.
+const (
+	BlockedKeyUnset    = "key_unset"    // a variable the lane passes into the run is not set, so it did not start
+	BlockedKeyRejected = "key_rejected" // the model refused the key the run was given, or it had none
+)
+
 // Spec is what a runner is asked to do.
 type Spec struct {
 	Lane     policy.Lane
@@ -55,6 +62,8 @@ type Result struct {
 	Detail  string `json:"detail,omitempty"`
 	Model   string `json:"model,omitempty"`   // backend/model, when the runner reports one
 	Session string `json:"session,omitempty"` // runner session id (ynh: session_id)
+	// Blocked is why only a person can get the run past this, one of the Blocked constants.
+	Blocked string `json:"blocked,omitempty"`
 	// Title and Description are what the run says its change is, for the pull request and the
 	// commit subject. They are the agent's text: untrusted until the engine has cleaned them.
 	Title       string `json:"-"`

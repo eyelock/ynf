@@ -118,20 +118,25 @@ func withOverride(lane policy.Lane, o item.Override) (policy.Lane, error) {
 
 // checkKeys refuses a vendor whose listed keys are not all set where ynf is running now.
 func (e *Engine) checkKeys(lane policy.Lane, vendor string) error {
+	if unset := e.unset(lane.Run.Ynh.Vendors[vendor].Env); len(unset) > 0 {
+		return refuseAs(ReasonKeyUnset, "vendor %s needs %s, which is not set where ynf runs", vendor, strings.Join(unset, ", "))
+	}
+	return nil
+}
+
+// unset is the names with no value where ynf is running now.
+func (e *Engine) unset(names []string) []string {
 	getenv := e.Getenv
 	if getenv == nil {
 		getenv = os.Getenv
 	}
 	var unset []string
-	for _, name := range lane.Run.Ynh.Vendors[vendor].Env {
+	for _, name := range names {
 		if getenv(name) == "" {
 			unset = append(unset, name)
 		}
 	}
-	if len(unset) > 0 {
-		return refuseAs(ReasonKeyUnset, "vendor %s needs %s, which is not set where ynf runs", vendor, strings.Join(unset, ", "))
-	}
-	return nil
+	return unset
 }
 
 // checkOverride is everything start refuses about an override before it creates or changes

@@ -411,3 +411,24 @@ func TestYnhBackend(t *testing.T) {
 		t.Error("ynh agent run has no copilot backend")
 	}
 }
+
+// Only ynh's worker error saying authentication failed is a rejected key; the same words from a
+// run that got further, or another worker error, are not.
+func TestYnhRejectedKey(t *testing.T) {
+	const auth = `{"reason":"worker error: codex: 401 Unauthorized (authentication failed: does the harness env_passthrough pass the vendor's credentials?)"}`
+	for _, c := range []struct {
+		exit    int
+		stdout  string
+		outcome string
+		blocked string
+	}{
+		{20, auth, runner.OperatorError, runner.BlockedKeyRejected},
+		{13, auth, runner.Stuck, ""},
+		{20, `{"reason":"worker error: claude: exited 1"}`, runner.Error, ""},
+	} {
+		r := runner.YnhRunner{}.Interpret(c.exit, []byte(c.stdout), t.TempDir())
+		if r.Outcome != c.outcome || r.Blocked != c.blocked {
+			t.Errorf("exit %d %s: %s %q", c.exit, c.stdout, r.Outcome, r.Blocked)
+		}
+	}
+}
