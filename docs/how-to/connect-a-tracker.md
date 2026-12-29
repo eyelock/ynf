@@ -18,7 +18,7 @@ trackers:
     site: https://example.atlassian.net
     server:
       command: [jira-mcp]                  # or url: https://… with token_env
-      env: [JIRA_API_TOKEN]                # the only variables it gets, besides PATH and HOME
+      env: [JIRA_API_TOKEN]                # and it also gets PATH, HOME and YNR_RESOURCE_ATTRIBUTES
     get:     { tool: jira_get_issue,   args: { issueKey: "{key}" } }
     comment: { tool: jira_add_comment, args: { issueKey: "{key}", body: "{text}" } }
     label:   { tool: jira_set_labels,  args: { issueKey: "{key}", labels: "{labels}" } }

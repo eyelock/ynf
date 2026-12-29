@@ -10,7 +10,7 @@ ynf [global flags] <command> [flags]
 |---|---|---|
 | `--config <path>` | `config.yaml` in `~/.agents/factory/`, `~/.ynh/ynf/`, `~/.ynm/ynf/` or `~/.ynf/` | The config file. `YNF_CONFIG` is the fallback. |
 | `--format text\|json` | `text` | `json` prints one object per command. `YNF_FORMAT` is the fallback. |
-| `--interactive` | off | Allows the uncontained `process` executor (ADR-007). `ynf start` sets it itself only when its input is a terminal; a script or CI job passes it. A process run keeps only an allow-listed part of the host's environment (`PATH`, `HOME`, locale, proxy and `OTEL_*` settings), not its tokens or credentials. |
+| `--interactive` | off | Allows the uncontained `process` executor (ADR-007). `ynf start` sets it itself only when its input is a terminal; a script or CI job passes it. A process run keeps only an allow-listed part of the host's environment (`PATH`, `HOME`, locale, proxy and `OTEL_*` settings, and `YNR_RESOURCE_ATTRIBUTES`), not its tokens or credentials. |
 | `--log-file <path>` | none | Also write the log to this file, as it happens. `YNF_LOG_FILE` is the fallback. |
 | `--log-format text\|json` | `text` | `text` is logfmt for people; `json` is one object per line for tools. `YNF_LOG_FORMAT` is the fallback. |
 | `-v` | off | Debug logging to stderr. |
@@ -386,7 +386,7 @@ have `problems`, a list of [findings](#findings). When a file given to the comma
 
 ## Environment
 
-ynf writes OpenTelemetry where [See ynf in OpenTelemetry](../how-to/see-ynf-in-opentelemetry.md) says; the variables it reads for that are `OTEL_EXPORTER_OTLP_*`, `YNR_SPOOL`, `XDG_STATE_HOME`, `OTEL_RESOURCE_ATTRIBUTES`, `TRACEPARENT` and `TRACESTATE`, listed there. The `ynr` that `doctor` asks and a factory job with `telemetry.collector` on starts is the one on `PATH`; ynf finds ynh and ynm the same way, and nowhere else. A factory job is `sweep`, `serve`, `handle` and `shadow run`; [Configuration](configuration.md#a-factory-job-with-the-collector-on) says what it does when the collector is on.
+ynf writes OpenTelemetry where [See ynf in OpenTelemetry](../how-to/see-ynf-in-opentelemetry.md) says; the variables it reads for that are `OTEL_EXPORTER_OTLP_*`, `YNR_SPOOL`, `XDG_STATE_HOME`, `OTEL_RESOURCE_ATTRIBUTES`, `YNR_RESOURCE_ATTRIBUTES`, `TRACEPARENT` and `TRACESTATE`, listed there. The `ynr` that `doctor` asks and a factory job with `telemetry.collector` on starts is the one on `PATH`; ynf finds ynh and ynm the same way, and nowhere else. A factory job is `sweep`, `serve`, `handle` and `shadow run`; [Configuration](configuration.md#a-factory-job-with-the-collector-on) says what it does when the collector is on.
 
 | Variable | Used for |
 |---|---|

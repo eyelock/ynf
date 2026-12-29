@@ -76,7 +76,7 @@
                 "items": {
                   "type": "string"
                 },
-                "description": "Started with only PATH, HOME and the variables in env."
+                "description": "Started with only PATH, HOME, YNR_RESOURCE_ATTRIBUTES when ynf has it, and the variables in env."
               },
               "env": {
                 "type": "array",
