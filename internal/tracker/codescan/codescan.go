@@ -97,6 +97,13 @@ func New(c Config, host string, fg Forge) *Tracker { return &Tracker{cfg: c, hos
 // IsKey reports whether key is a code scanning job's.
 func IsKey(key string) bool { return strings.HasPrefix(key, keyPrefix) }
 
+// Repo is the owner/name of the repository a code scanning job's key names; ok is false for any
+// other key. The key names no forge.
+func Repo(key string) (repo string, ok bool) {
+	j, err := parseKey(key)
+	return j.repo, err == nil
+}
+
 // job is what a key names: a rule of a tool in a repository, or one alert of it.
 type job struct {
 	repo, tool, rule string

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eyelock/ynf/internal/engine"
 	"github.com/eyelock/ynf/internal/forge"
 	"github.com/eyelock/ynf/internal/item"
 	"github.com/eyelock/ynf/internal/lease"
@@ -176,14 +177,55 @@ func TestADeclaredCodeScanningTrackerLeavesTheForgesIssuesAlone(t *testing.T) {
 		t.Fatalf("%+v", it)
 	}
 	h.f.labels[7] = []string{"bug"}
-	if _, _, err := h.e.Ticket(context.Background(), ref("github.com", "o/r#7")); err != nil {
+	if _, _, err := h.e.Ticket(context.Background(), ref("github.com", "o/r#7"), ""); err != nil {
 		t.Fatalf("the forge's issues: %v", err)
 	}
 	// A reference with no tracker name still reads the job.
-	tk, text, err := h.e.Ticket(context.Background(), ref("github.com", it.Ticket.Key))
+	tk, text, err := h.e.Ticket(context.Background(), ref("github.com", it.Ticket.Key), "")
 	if err != nil || tk.State != "open" || !slices.Equal(tk.Labels, []string{"rule:go/path-injection", "severity:critical", "tool:CodeQL"}) ||
 		!strings.Contains(text.Body, "- internal/format/f.go:2: Uncontrolled data in a path.") {
 		t.Fatalf("%+v %q %v", tk, text.Body, err)
+	}
+}
+
+// TestAHandReferenceUsesTheNamedCodeScanningTracker: its settings read the job, the item records
+// it, and its forge is that of the enrolled repository the key names.
+func TestAHandReferenceUsesTheNamedCodeScanningTracker(t *testing.T) {
+	ctx := context.Background()
+	h, s := scanning(t)
+	s.alerts = []forge.Alert{alert(3, "medium")}
+	h.e.Repos = nil
+	h.e.ConfigRepo = "example-org/factory"
+	h.f.setFile("example-org/factory", ".agents/factory/lanes.yaml", nil)
+	h.f.setFile("example-org/factory", ".agents/factory/factory.yaml", []byte(
+		"version: 1\nrepos: [o/r]\ntrackers:\n  alerts: {provider: github, source: code-scanning, min_severity: medium}\n"))
+	key := "code-scanning:o:r:CodeQL:go~path-injection"
+	host, err := h.e.TrackerHost(ctx, "alerts", key)
+	if err != nil || host != "github.com" {
+		t.Fatalf("%q %v", host, err)
+	}
+	if tk, _, err := h.e.Ticket(ctx, ref(host, key), "alerts"); err != nil || tk.State != "open" {
+		t.Fatalf("%+v %v", tk, err)
+	}
+	it, err := h.e.Start(ctx, engine.StartRequest{Ref: ref(host, key), Tracker: "alerts", Repo: "o/r", Detach: true})
+	if err != nil || it.Tracker != "alerts" {
+		t.Fatalf("%+v %v", it, err)
+	}
+}
+
+// TestACodeScanningReferenceFindsItsRepositorysForge, and refuses to choose between two.
+func TestACodeScanningReferenceFindsItsRepositorysForge(t *testing.T) {
+	ctx := context.Background()
+	h, _ := scanning(t)
+	h.e.Forges = map[string]engine.ForgeInstance{"ghe.example": {Host: "ghe.example", Forge: h.f}}
+	key := "code-scanning:o:r:CodeQL:go~path-injection"
+	h.e.Repos = []string{"ghe.example/o/r"}
+	if host, err := h.e.TrackerHost(ctx, "ghcodescan", key); err != nil || host != "ghe.example" {
+		t.Fatalf("%q %v", host, err)
+	}
+	h.e.Repos = []string{"o/r", "ghe.example/o/r"}
+	if _, err := h.e.TrackerHost(ctx, "ghcodescan", key); err == nil || !strings.Contains(err.Error(), "<host>/"+key) {
+		t.Fatal(err)
 	}
 }
 

@@ -2438,10 +2438,10 @@ func TestATicketFromATrackerThatIsNotAForge(t *testing.T) {
 	h.e.NewTracker = func(name string, cfg map[string]any) (string, tracker.Tracker, error) {
 		return "example.atlassian.net", jira, nil
 	}
-	if host, err := h.e.TrackerHost(ctx, "jira"); err != nil || host != "example.atlassian.net" {
+	if host, err := h.e.TrackerHost(ctx, "jira", "PLAT-1"); err != nil || host != "example.atlassian.net" {
 		t.Fatalf("%q %v", host, err)
 	}
-	if _, err := h.e.TrackerHost(ctx, "linear"); err == nil {
+	if _, err := h.e.TrackerHost(ctx, "linear", "X-1"); err == nil {
 		t.Fatal("an unconfigured tracker name")
 	}
 	ref := tracker.Ref{Host: "example.atlassian.net", Key: "PLAT-1"}
@@ -2725,10 +2725,10 @@ func TestConnectionsAndTickets(t *testing.T) {
 		t.Fatalf("%+v", conns)
 	}
 	h.f.labels[1] = []string{"bug"}
-	if _, text, err := h.e.Ticket(ctx, tracker.Ref{Host: "github.com", Key: "o/r#1"}); err != nil || text.Title != "Issue 1" {
+	if _, text, err := h.e.Ticket(ctx, tracker.Ref{Host: "github.com", Key: "o/r#1"}, ""); err != nil || text.Title != "Issue 1" {
 		t.Fatalf("%+v %v", text, err)
 	}
-	if _, _, err := h.e.Ticket(ctx, tracker.Ref{Host: "jira.example", Key: "X-1"}); err == nil {
+	if _, _, err := h.e.Ticket(ctx, tracker.Ref{Host: "jira.example", Key: "X-1"}, ""); err == nil {
 		t.Fatal("a tracker that is not configured")
 	}
 }

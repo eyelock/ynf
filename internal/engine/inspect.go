@@ -154,8 +154,8 @@ func (e *Engine) Connections(ctx context.Context) ([]Connection, error) {
 
 // Ticket reads a ticket through its tracker, as start would, without starting anything: for
 // checking a tracker is set up before work depends on it.
-func (e *Engine) Ticket(ctx context.Context, ref tracker.Ref) (facts.Ticket, tracker.Text, error) {
-	tr, err := e.tracker(ref)
+func (e *Engine) Ticket(ctx context.Context, ref tracker.Ref, name string) (facts.Ticket, tracker.Text, error) {
+	tr, err := e.tracker(ref, name)
 	if err != nil {
 		return facts.Ticket{}, tracker.Text{}, err
 	}

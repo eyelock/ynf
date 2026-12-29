@@ -597,9 +597,10 @@ func (e *Engine) forgeHost() string {
 	return e.ForgeHost
 }
 
-// tracker is the tracker instance an item's ticket lives on. Ad hoc work's is ynf's own store.
-func (e *Engine) tracker(t tracker.Ref) (tracker.Tracker, error) {
-	tr, err := e.instance(t, "")
+// tracker is the instance for a ticket, as instance picks it, traced. Ad hoc work's is ynf's own
+// store.
+func (e *Engine) tracker(t tracker.Ref, name string) (tracker.Tracker, error) {
+	tr, err := e.instance(t, name)
 	if err != nil {
 		return nil, err
 	}
@@ -836,18 +837,46 @@ func (e *Engine) addTrackers(f *policy.Factory) error {
 }
 
 // TrackerHost is the host of the tracker the configuration repository names name, so a
-// reference can use the name (jira/PLAT-881) and still be stored by host.
-func (e *Engine) TrackerHost(ctx context.Context, name string) (string, error) {
+// reference can use the name (jira/PLAT-881) and still be stored by host. A code scanning tracker
+// has no host of its own: it is the forge of the enrolled repository that key names.
+func (e *Engine) TrackerHost(ctx context.Context, name, key string) (string, error) {
 	if _, err := e.Factory(ctx); err != nil {
 		return "", err
 	}
-	if n, ok := e.namedFor(name); ok {
-		if n.scan != nil {
-			return e.forgeHost(), nil
-		}
+	n, ok := e.namedFor(name)
+	switch {
+	case !ok:
+		return "", fmt.Errorf("no tracker is configured as %q", name)
+	case n.scan == nil:
 		return n.host, nil
 	}
-	return "", fmt.Errorf("no tracker is configured as %q", name)
+	return e.scanHost(ctx, key)
+}
+
+// scanHost is the forge of the enrolled repository a code scanning key names: the default forge
+// when none is enrolled under that owner/name, and an error when one is on two forges.
+func (e *Engine) scanHost(ctx context.Context, key string) (string, error) {
+	repo, ok := codescan.Repo(key)
+	if !ok {
+		return e.forgeHost(), nil
+	}
+	enrolled, err := e.Enrolled(ctx)
+	if err != nil {
+		return "", err
+	}
+	var hosts []string
+	for _, r := range enrolled {
+		if host, name := e.splitRepo(r); strings.EqualFold(name, repo) && !slices.Contains(hosts, host) {
+			hosts = append(hosts, host)
+		}
+	}
+	switch len(hosts) {
+	case 0:
+		return e.forgeHost(), nil
+	case 1:
+		return hosts[0], nil
+	}
+	return "", fmt.Errorf("%s is enrolled on %s: write the reference as <host>/%s", repo, strings.Join(hosts, " and "), key)
 }
 
 // CloseTrackers ends the trackers that hold a session, such as an MCP server ynf started.

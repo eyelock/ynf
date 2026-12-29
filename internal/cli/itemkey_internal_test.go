@@ -42,8 +42,17 @@ func TestShortReferenceFindsPullRequestItems(t *testing.T) {
 		t.Error("a bad reference was accepted")
 	}
 	// A ticket reference, which start, ticket and shadow read, is always an issue.
-	ref, err := parseRef("o/r#7", "github.com", nil)
+	ref, _, err := parseRef("o/r#7", "github.com", nil)
 	if err != nil || ref.Key != "o/r#7" {
 		t.Errorf("a ticket reference: %v %v", ref, err)
+	}
+}
+
+// TestAReferenceByATrackersNameKeepsTheName: the name picks the settings start and ticket use.
+func TestAReferenceByATrackersNameKeepsTheName(t *testing.T) {
+	resolve := func(name, key string) (string, error) { return "github.com", nil }
+	ref, name, err := parseRef("alerts/code-scanning:o:r:CodeQL:x", "github.com", resolve)
+	if err != nil || name != "alerts" || ref.Host != "github.com" || ref.Key != "code-scanning:o:r:CodeQL:x" {
+		t.Fatalf("%v %q %v", ref, name, err)
 	}
 }

@@ -189,7 +189,9 @@ always read at its root, from its default branch. The factory folder holds:
   `body`, `labels`, `status`, `repo` when the ticket names its repository in a structured
   field, and `comments`, a list of the text of each of the ticket's comments), and `closed_when`. ynf calls the tools directly, with no model, using its own
   credentials. A reference may use the tracker's name, `jira/PLAT-881`; the item is stored by the
-  tracker's host. A ticket that names its repository must agree with `--repo`.
+  tracker's host. A new item that `ynf start` creates from such a reference records the name, and
+  `ynf ticket` reads with that tracker; an item already tracked keeps the one it has. A ticket that
+  names its repository must agree with `--repo`.
   Map `comments` so a retried step never comments twice: ynf posts a comment only if none of
   those texts contains its hidden marker, as it does on GitHub. Without `comments` it cannot
   tell, and a retried step may post the same comment again.
@@ -209,6 +211,9 @@ always read at its root, from its default branch. The factory folder holds:
   of the settings above but `recheck_after`: `min_severity` (`low`, `medium`, `high`, the default,
   or `critical`) is the lowest security severity level taken, and an alert with none is left out;
   `group_by` is `rule` (the default: one job holds every open alert of a tool's rule) or `alert`.
+  A reference to one of its jobs is `<name>/<key>`, on the forge of the enrolled repository the
+  key names; when that `owner/name` is enrolled on two forges it is refused, and `<host>/<key>`,
+  which reads with `ghcodescan`'s settings, names one.
   It takes no comments or labels and is always done when the alerts clear: a job is open while any
   alert in it is open, a new round also waits for an analysis of the default branch later than the
   merge, and alerts that cannot be read (403 or 404) are an error. The name `ghcodescan` works

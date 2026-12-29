@@ -203,3 +203,11 @@ func TestPostStartTakesAnOverride(t *testing.T) {
 		t.Fatalf("%+v %v", req, err)
 	}
 }
+
+// TestPostStartKeepsTheTrackersName.
+func TestPostStartKeepsTheTrackersName(t *testing.T) {
+	req, err := startRequest(&engine.Engine{}, []byte(`{"ref":"ghcodescan/code-scanning:o:r:CodeQL:x","repo":"o/r"}`))
+	if err != nil || req.Tracker != "ghcodescan" || req.Ref.Host != "github.com" {
+		t.Fatalf("%+v %v", req, err)
+	}
+}
