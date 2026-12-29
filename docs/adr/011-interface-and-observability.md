@@ -116,8 +116,10 @@ names a folder or the laptop default `$XDG_STATE_HOME/ynr/spool/local` exists, t
 exporter, into the folder named; else nowhere, with the no-op providers. In a factory job with the
 collector on, the spool root comes first: ynf writes to the spool whatever the operator set, and the
 operator's endpoint is `ynr serve`'s upstream instead (ynr ADR-004). `ynf serve` looks for a
-spool again once a minute when it found none. The resource is `service.name=ynf`, ynf's version
-and a ULID for each process, and `OTEL_RESOURCE_ATTRIBUTES` is honoured, merged with the session
+spool again once a minute when it found none. In the laptop folder and in `factory/`, the exporter
+keeps ynf's own files within 256 MiB and 50,000 files, the oldest removed first and counted (the
+configuration reference, "ynf's own files in the spool"). The resource is `service.name=ynf`,
+ynf's version and a ULID for each process, and `OTEL_RESOURCE_ATTRIBUTES` is honoured, merged with the session
 resource variable `YNR_RESOURCE_ATTRIBUTES` as ynr ADR-006 says: the first wins for a key both
 carry, `service.*` in the second is ignored and a pair that cannot be parsed is skipped. ynf starts
 no session, so the runs, containers and tracker servers it starts get the second unchanged. ynf joins the trace in
