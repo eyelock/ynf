@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eyelock/ynf/internal/engine"
 	"github.com/eyelock/ynf/internal/forge"
 	"github.com/eyelock/ynf/internal/item"
 )
@@ -209,6 +210,15 @@ func TestADeclaredSecretTrackerIsRefusedOnALaneThatRuns(t *testing.T) {
 	h.f.setFile("example-org/factory", ".agents/factory/factory.yaml", []byte(
 		"version: 1\nrepos: [o/r]\ntrackers:\n  leaks: {provider: github, source: secret-scanning}\n"))
 	if err := h.e.Sweep(context.Background()); err == nil || !strings.Contains(err.Error(), "only for a lane of kind notify") {
+		t.Fatal(err)
+	}
+}
+
+// TestStartRefusesASecret: by its key, before anything is created.
+func TestStartRefusesASecret(t *testing.T) {
+	h, _ := alerting(t, depLanes)
+	_, err := h.e.Start(context.Background(), engine.StartRequest{Ref: ref("github.com", "secret-scanning:o:r:7"), Repo: "o/r"})
+	if err == nil || !strings.Contains(err.Error(), "a person revokes it") {
 		t.Fatal(err)
 	}
 }
