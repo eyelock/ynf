@@ -272,6 +272,7 @@ type step struct {
 	run    *RunRecord
 	result runner.Result
 	text   forge.Text
+	pr     *facts.PR // the item's pull request, as this decision's probe read it
 
 	// Shadow mode runs a lane as the factory would, minus everything outward (FR-26): quiet keeps
 	// the run out of the item's log, and the rest stand in for what a real step reads from the
@@ -327,6 +328,7 @@ func (s *step) decideAndAct(ev event.Event) (*event.Event, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.pr = f.PR
 	it.NoCI = noCI(it, f, e.Now())
 	in := decide.Input{Lane: lane, Item: it, Facts: f, Event: ev, Poll: e.Poll}
 	in.Item.Lease = nil // not an input to the decision; keeps replay exact
@@ -755,6 +757,10 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 		}
 	}
 	body := task(it, s.text, feedback, s.subjects())
+	// A run that starts from the pull request's branch is told what failed there.
+	if it.Branch != "" && base == it.Branch {
+		body += s.failedChecks(it)
+	}
 	if focus != nil {
 		body = focus.Prompt + "\n\n" + body
 	}

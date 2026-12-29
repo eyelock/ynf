@@ -415,13 +415,12 @@ title:
 
 `resume_with: review_comments | ci_output` behaves as `retry` with a cap, and the value changes nothing
 but the reason recorded. It does not resume a session (no `ynh agent run --resume`), and it fetches no
-review comment bodies and no CI logs. The next run is a fresh run from the pull request's branch, told
-only:
+review comment bodies. The next run is a fresh run from the pull request's branch, told:
 
 | Reaction | The feedback the run is given |
 |---|---|
 | `changes_requested` | the fixed sentence "A reviewer requested changes on the pull request." |
-| `ci_failed` | the names of the failing checks |
+| `ci_failed` | the names of the failing checks, and [what each reported](#what-a-run-is-told-about-failed-checks) |
 
 `max` caps the resumes, and `then` (default `escalate`) says what happens after. Both `review_comments`
 and `ci_output` are accepted by the schema and treated alike.
@@ -433,9 +432,29 @@ A request for changes is acted on once. It stands after ynf pushes a fix, so the
 the newest request it has acted on was submitted, and only a newer one reacts, whatever the reaction.
 A pull request that still has the old request goes back to `in_review` and waits for the reviewer.
 
-Accepted as it stands (ynf #219): feeding review comment text or CI output to the run is not built.
-Doing so needs decisions not yet made: what `ynh agent run --resume` should resume, how much log text
-to pass, and how reviewer-written text is quoted to the agent.
+Feeding review comment text to the run is not built.
+
+## What a run is told about failed checks
+
+A run that starts from a pull request's branch, while checks that gate the pull request are failing on
+its head, has a section in its task file saying what they reported. That is the run after `ci_failed`
+(`retry` or `resume_with`), and the runs of an adopted pull request. It is the same for every runner
+and agent vendor.
+
+For each failing check: its name, conclusion, link and summary, and for a GitHub Actions job the
+step that failed and the end of the job's log up to that step's last error. Another App's check run
+and a commit status have no log here. A log that cannot be read is said to be unreadable, and when
+nothing about the checks can be read the run is told their names.
+
+The text is bounded: five checks in detail (the names of up to 20 more), 1 KiB of each summary and
+the last 4 KiB of each log. It is scrubbed of secrets and email addresses as failure memory is (so
+`action@v1.2.3` reads as redacted too), and quoted, with a line saying it is untrusted text and not
+instructions. It goes into the run's task file only: ynf keeps none of it in the item, its decisions
+or memory. It is still text that anyone who can change what CI prints can write, and the agent reads
+it: the diff
+gate, the runner's containment and the person who reviews the pull request are what hold.
+
+Reading a job's log needs the token's [Actions: read](configuration.md#token-scopes) permission.
 
 ## Outcomes
 

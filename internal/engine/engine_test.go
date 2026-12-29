@@ -169,8 +169,10 @@ type fakeForge struct {
 	comments     []string
 	lanes        string
 	nextPR       int
-	files        map[string][]byte // repo:path, overriding lanes
-	fixes        map[int]forge.Fix // issue -> the merged pull request that closed it (shadow mode)
+	files        map[string][]byte             // repo:path, overriding lanes
+	fixes        map[int]forge.Fix             // issue -> the merged pull request that closed it (shadow mode)
+	failures     map[string]forge.CheckFailure // check name -> what it reported
+	failuresErr  error
 	ticketReads  int
 	branchReads  int
 }
@@ -217,6 +219,24 @@ func (f *fakeForge) PullRequest(_ context.Context, _ string, n int) (*facts.PR, 
 	}
 	c := *p
 	return &c, nil
+}
+
+func (f *fakeForge) CheckFailures(_ context.Context, _, _ string, checks []facts.Check) ([]forge.CheckFailure, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failuresErr != nil {
+		return nil, f.failuresErr
+	}
+	var out []forge.CheckFailure
+	for _, c := range checks {
+		d, ok := f.failures[c.Name]
+		if !ok {
+			d = forge.CheckFailure{}
+		}
+		d.Name, d.Conclusion = c.Name, c.Conclusion
+		out = append(out, d)
+	}
+	return out, nil
 }
 
 func (f *fakeForge) FindPR(_ context.Context, _, branch string) (int, error) {
