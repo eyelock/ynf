@@ -104,7 +104,9 @@ type RunRecord struct {
 	Exit           int      `json:"exit"`
 	Outcome        string   `json:"outcome"`
 	Detail         string   `json:"detail,omitempty"`
-	Changed        []string `json:"changed,omitempty"`
+	// Blocked is why only a person can get the run past this (runner.Blocked*).
+	Blocked string   `json:"blocked,omitempty"`
+	Changed []string `json:"changed,omitempty"`
 	// Added and Deleted say how Changed changed: a changed path in neither was modified. A record
 	// from before change types has neither, so it reads every change as a modification.
 	Added    []string `json:"added,omitempty"`
@@ -558,7 +560,7 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 			InputTokens: rec.InputTokens, OutputTokens: rec.OutputTokens, CacheReadTokens: rec.CacheReadTokens, CostUSD: rec.CostUSD})
 		endRun(rec.Outcome, done...)
 		return s.event(event.RunFinished, it, map[string]any{
-			"run_id": runID, "outcome": rec.Outcome, "detail": rec.Detail, "changed": anyList(rec.Changed), "denied": anyList(rec.Denied),
+			"run_id": runID, "outcome": rec.Outcome, "blocked": rec.Blocked, "detail": rec.Detail, "changed": anyList(rec.Changed), "denied": anyList(rec.Denied),
 			// What the runner reported, for the decider's failure signatures. Empty means the
 			// runner reported nothing, which the decider reads as not known.
 			"bound_by": rec.BoundBy, "harness": rec.Harness, "failed_sensors": anyList(rec.FailedSensors),
@@ -572,6 +574,11 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 		return finished(RunRecord{Runner: runnerName, RunnerDetected: detected, Executor: executorName, Outcome: outcome, Detail: err.Error()})
 	}
 
+	blocked := func(err error) event.Event {
+		return finished(RunRecord{Runner: runnerName, RunnerDetected: detected, Executor: executorName,
+			Outcome: runner.OperatorError, Blocked: runner.BlockedKeyUnset, Detail: err.Error()})
+	}
+
 	var err error
 	if over, err = e.Override(s.ctx, it.Key); err != nil {
 		return fail(runner.Error, err)
@@ -583,7 +590,7 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 	}
 	if over.Vendor != "" {
 		if err := e.checkKeys(lane, over.Vendor); err != nil {
-			return fail(runner.OperatorError, err)
+			return blocked(err)
 		}
 	}
 
@@ -772,6 +779,12 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 	if err != nil {
 		return fail(runner.OperatorError, err)
 	}
+	// Every variable the lane passes into its runs has to be there before the agent starts: a run started without its model
+	// key only fails at the login, and would be counted as a fix that failed.
+	if unset := e.unset(lane.Run.RunEnv(runnerName == "ynh")); len(unset) > 0 {
+		return blocked(fmt.Errorf("lane %s passes %s to its runs, which is not set where ynf runs", lane.Name, strings.Join(unset, ", ")))
+	}
+
 	job.Argv = argv
 	if y, ok := r.(runner.YnhRunner); ok && y.Cfg.TelemetryRelay {
 		// ynh agent run starts ynr relay for the vendor CLI, which writes into the run's folder.
@@ -806,6 +819,13 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 		s.result = r.Interpret(out.Exit, out.Stdout, runDir)
 		rec.Exit, rec.Outcome, rec.Detail = out.Exit, s.result.Outcome, s.result.Detail
 		rec.Model, rec.Usage = s.result.Model, s.result.Usage
+		if rec.Blocked = s.result.Blocked; rec.Blocked == runner.BlockedKeyRejected {
+			given := "no variables"
+			if names := lane.Run.RunEnv(r.Name() == "ynh"); len(names) > 0 {
+				given = strings.Join(names, ", ")
+			}
+			rec.Detail = fmt.Sprintf("the model rejected the run's key (lane %s passes %s to its runs): %s", lane.Name, given, rec.Detail)
+		}
 		if rec.Outcome == runner.Error && len(out.Stderr) > 0 && !strings.Contains(rec.Detail, ":") {
 			rec.Detail += ": " + tail(string(out.Stderr))
 		}

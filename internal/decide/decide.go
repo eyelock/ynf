@@ -190,6 +190,12 @@ func (d *decider) running() {
 			Changed: stringList(ev.Data["changed"]), Finished: d.now,
 			Vendor: ev.Str("vendor"), Model: ev.Str("model"), Effort: ev.Str("effort"),
 		}
+		// A missing or rejected key is not a fix that failed: a person is asked, whatever the lane's
+		// reactions say, and nothing is counted.
+		if ev.Str("blocked") != "" {
+			d.escalate("%s", it.LastRun.Detail)
+			return
+		}
 		for _, host := range stringList(ev.Data["denied"]) {
 			it.Bump("sig/egress/denied/" + host)
 		}

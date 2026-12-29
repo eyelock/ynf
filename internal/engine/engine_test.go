@@ -372,6 +372,13 @@ func newHarness(t *testing.T) *harness {
 		RunTimeout: time.Minute, Interactive: true,
 		Now:   func() time.Time { return time.Unix(0, h.now.Load()).UTC() },
 		NewID: func() string { return fmt.Sprintf("%010d", ids.Add(1)) },
+		// The lanes pass ANTHROPIC_API_KEY into their runs, and a run does not start without it.
+		Getenv: func(k string) string {
+			if k == "ANTHROPIC_API_KEY" {
+				return "test-key"
+			}
+			return os.Getenv(k)
+		},
 	}
 	return h
 }
