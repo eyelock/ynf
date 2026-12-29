@@ -15,7 +15,7 @@ notice their tickets, and an item waiting in a paused lane never settles.
 ynf sweep --lane gofmt
 ```
 
-A sweep does two things. It runs each lane's search, if `every` says it is due, and starts tracking any ticket it hasn't seen,
+A sweep does two things. It runs each lane's search, if its `every` (or `cron`) says it is due, and starts tracking any ticket it hasn't seen,
 then steps every item whose timer is due. The log shows both:
 
 ```text

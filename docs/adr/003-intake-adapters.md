@@ -29,7 +29,7 @@ ynf needs from every system: an automation rule, a webhook or a scheduled job ca
 | Instruction | told | `ynf start <ref>`, `ynf start --prompt`, `POST /start` on `ynf serve` |
 | Webhook | told | GitHub (github.com and Enterprise Server), JIRA |
 | Topic | told | SQS/SNS, EventBridge, NATS, Pub/Sub, Kafka |
-| Search | looks, scheduled | GitHub issue and pull request search, a tracker's own query where its provider can search, each no more often than its `every`, unless an instruction or webhook asks sooner |
+| Search | looks, scheduled | GitHub issue and pull request search, a tracker's own query where its provider can search, each no more often than its `every` (or at the times of its `cron`), unless an instruction or webhook asks sooner |
 | Internal | ynf itself | `ynf.run.finished`, `ynf.timer.due`, `ynf.lease.expired` |
 
 An instruction names exactly one item. ynf resolves its reference (ADR-002), reads the ticket,
