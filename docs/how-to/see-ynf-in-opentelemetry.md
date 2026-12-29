@@ -18,7 +18,12 @@ ynf chooses once, at process start, in this order:
    `$XDG_STATE_HOME/ynr/spool/local` exists (`~/.local/state/ynr/spool/local` when
    `XDG_STATE_HOME` is not set). ynf writes OTLP JSON lines into the folder named, in files called
    `ynf-<instance id>-<n>.jsonl`, and `ynr serve` reads them. `YNR_SPOOL` need not exist yet. On a
-   laptop, `ynr serve` creates the default folder on its first start.
+   laptop, create the default folder once with `ynr init` (ynr 0.7.0 or later), or where `ynr` is
+   not installed with
+   `mkdir -p -m 700 "${XDG_STATE_HOME:-$HOME/.local/state}/ynr/spool/local"`. `ynr serve` also
+   creates it on its first start. With no `ynr serve` running, ynf keeps its own files there within
+   256 MiB and 50,000 files
+   ([the limit](../reference/configuration.md#ynfs-own-files-in-the-spool)).
 4. **Nothing.** The SDK's no-op providers: nothing is written.
 
 `ynf serve`, which runs for as long as you leave it, looks for a spool again once a minute when it

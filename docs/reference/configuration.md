@@ -76,12 +76,38 @@ repository permissions, which is a reading of the code and not a tested list:
 | Actions: read | A failed job's steps and log, to [tell a fix run what failed](lanes.md#what-a-run-is-told-about-failed-checks). Without it the run is told the log could not be read. A classic token's `repo` covers this. |
 | Administration: read | Branch protection's required checks. Optional: without it ynf reads the rulesets, and when neither can be read every check gates a pull request (`ynf doctor` says so). |
 
+## ynf's own files in the spool
+
+With no `ynr serve` running, nothing ships or deletes what ynf writes, so ynf keeps its own files
+within a limit: **256 MiB and 50,000 files in each folder it writes to**, which is the laptop's
+`local/` or a spool root's `factory/`. Over either, it removes its oldest files, down
+to nine tenths of both.
+
+- The limit is checked after a write and at exit, at most once an hour, so a folder can pass it by
+  up to an hour's writing.
+- A file still open and written to in the last 7 days counts towards the limit and is never removed
+  by that check, so many killed processes can pass it for a while.
+- One process's files are also held to 64 MiB: past that it removes its own oldest closed file.
+- Every removal is counted in `.ynf.trim` in that folder, one JSON line for each pass:
+  `{"pass","at","files","bytes","through"}`. A pass counts files before it removes them, so one
+  that removes fewer adds a second line with the same `pass`, which is the true one.
+- Only ynf's own files are removed, and only in a folder named `local` or `factory` that is not
+  inside `runs/` or `services/`. Another folder named by `YNR_SPOOL` is left alone.
+
+To turn recording on for a laptop, create the folder once, with `ynr init` (ynr 0.7.0 or later), or
+where `ynr` is not installed:
+
+```bash
+mkdir -p -m 700 "${XDG_STATE_HOME:-$HOME/.local/state}/ynr/spool/local"
+```
+
 ## Run folders under the spool root
 
 With `telemetry.collector.enabled` off, a run's folder and manifest stay under the spool root after
 it ends, so that a `ynr serve` of your own can ship them. ynf keeps them within a limit: at the end
 of a run, while `runs/` holds more than 256 MiB or 50,000 files, it removes the oldest ended runs,
-each with its manifest. It does this for `runs/` alone; the limit does not count `factory/`.
+each with its manifest. This limit is for `runs/` alone: it does not count `factory/`, which has
+[its own](#ynfs-own-files-in-the-spool).
 
 - A run has ended when ynf marked it so, with `manifests/<run id>.ended`. A run with no mark, such
   as one whose ynf was killed, counts as ended once nothing in its folder has been written to for 7
@@ -97,8 +123,8 @@ each with its manifest. It does this for `runs/` alone; the limit does not count
   remove adds further lines with the same `pass`; the last line of a pass is the true one. Where a
   line cannot be written, nothing more is removed.
 - Removing a run loses what nothing has shipped, apart from what is in the run capture.
-- With the collector on, ynf removes nothing: `ynr serve` ships the files. ynf also removes nothing
-  while a `ynr serve` it started is running.
+- With the collector on, ynf removes no run folder: `ynr serve` ships the files. It also removes
+  none while a `ynr serve` it started is running.
 
 A run whose folder is a volume of its own (`telemetry.run_quota`) leaves neither folder nor
 manifest behind: both are removed when the volume is taken away.
