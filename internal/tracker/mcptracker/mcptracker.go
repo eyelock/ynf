@@ -22,7 +22,6 @@ import (
 	"cel.dev/cel-go/cel"
 	"cel.dev/cel-go/common/types"
 	"github.com/eyelock/ynf/internal/facts"
-	"github.com/eyelock/ynf/internal/policy"
 	"github.com/eyelock/ynf/internal/telemetry"
 	"github.com/eyelock/ynf/internal/tracker"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -132,7 +131,7 @@ func New(c Config) (*Tracker, error) {
 	if c.Get.Tool == "" {
 		return nil, errors.New("get: no tool named")
 	}
-	completion, err := completionOf(c)
+	completion, err := tracker.ParseCompletion(c.Done, c.RecheckAfter, c.Fields.CheckedAt != "")
 	if err != nil {
 		return nil, err
 	}
@@ -166,29 +165,6 @@ func New(c Config) (*Tracker, error) {
 	}
 	t.connect = t.dial
 	return t, nil
-}
-
-// completionOf reads done and recheck_after.
-func completionOf(c Config) (tracker.Completion, error) {
-	switch c.Done {
-	case "", "merged":
-		if c.RecheckAfter != "" || c.Fields.CheckedAt != "" {
-			return tracker.Completion{}, errors.New("recheck_after and fields.checked_at go with done: cleared")
-		}
-		return tracker.Completion{}, nil
-	case "cleared":
-	default:
-		return tracker.Completion{}, fmt.Errorf("done is %q, want merged or cleared", c.Done)
-	}
-	out := tracker.Completion{Cleared: true, RecheckAfter: tracker.DefaultRecheckAfter, ReportsCheckedAt: c.Fields.CheckedAt != ""}
-	if c.RecheckAfter != "" {
-		d, err := policy.ParseDuration(c.RecheckAfter)
-		if err != nil || d < 0 {
-			return out, fmt.Errorf("recheck_after %q is not a duration", c.RecheckAfter)
-		}
-		out.RecheckAfter = d
-	}
-	return out, nil
 }
 
 // Completion implements tracker.Completing.
@@ -239,13 +215,7 @@ func (t *Tracker) dial(ctx context.Context) (*mcp.ClientSession, error) {
 	// The server is started with ynf's credentials for this tracker and nothing else of its
 	// environment but the session it runs in, so it cannot read ynf's forge token.
 	cmd := exec.Command(s.Command[0], s.Command[1:]...)
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME")}
-	cmd.Env = append(cmd.Env, telemetry.ChildSessionResource()...)
-	for _, name := range s.Env {
-		if v, ok := os.LookupEnv(name); ok {
-			cmd.Env = append(cmd.Env, name+"="+v)
-		}
-	}
+	cmd.Env = tracker.ChildEnv(s.Env)
 	telemetry.Command(ctx, cmd)
 	return client().Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
 }

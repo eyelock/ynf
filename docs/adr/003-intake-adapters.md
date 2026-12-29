@@ -62,6 +62,7 @@ the item, the lane and a link and nothing of the signal.
 |---|---|---|
 | `github` | tracker and forge | github.com and GitHub Enterprise Server, by base URL; one client serves both ports |
 | `mcp` | tracker | any tracker with an MCP server: JIRA Cloud and Data Center, Linear and others |
+| `command` | tracker | any other source: a program run once for each call, JSON on stdin and stdout |
 | `adhoc` | tracker | work started from a prompt: `get` returns the stored prompt; it takes no `comment` or `label` |
 
 A lane's tracker intake holds no query: finding, filtering and grouping are the tracker's, and
@@ -94,6 +95,13 @@ trackers:
 forges:
   github: { provider: github, url: https://github.com }
 ```
+
+The `command` provider is for a source with no MCP server. ynf runs
+`<command> search <host/owner/name>` and `<command> get <key>`, and `comment <key>` or
+`label <key>` where the configuration declares them, with JSON on stdin and stdout to a
+[published schema](../schema/command-tracker.schema.json). There is no shell; the program gets the
+environment an MCP server gets; and a non-zero exit, or output the schema does not allow, is an
+error, never an empty result. No mapping is configured: the program answers in ynf's shape.
 
 Differences between a tracker's cloud and on-premises editions (APIs, description formats,
 authentication) are the MCP server's to handle; each instance points at a server that suits it.
@@ -143,8 +151,8 @@ snapshot and the next step sees fresh facts.
 
 - API rate limits matter: probes are batched per item and searches are paged and spread across
   the schedule window. A GitHub App's installation token is the default credential for this.
-- Adding a tracker is configuration when it has an MCP server, and a provider when it does not;
-  the decider does not change.
+- Adding a tracker is configuration when it has an MCP server, and a program and configuration
+  when it does not; the decider does not change.
 - Trackers and forges are declared in the factory's configuration repository (ADR-006), because
   they carry credentials and commands ynf runs.
 
@@ -160,3 +168,4 @@ snapshot and the next step sees fresh facts.
 - 2026-10-03: drafted.
 - 2026-12-28: tracker intakes, the optional `search(repo)` and writes a tracker cannot take (ynf #326).
 - 2026-12-28: `done: cleared`, rounds and escalation issues (ynf #328).
+- 2026-12-29: the `command` provider (ynf #331).

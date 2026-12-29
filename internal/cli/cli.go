@@ -28,6 +28,7 @@ import (
 	"github.com/eyelock/ynf/internal/store/sqlite"
 	"github.com/eyelock/ynf/internal/telemetry"
 	"github.com/eyelock/ynf/internal/tracker"
+	"github.com/eyelock/ynf/internal/tracker/cmdtracker"
 	"github.com/eyelock/ynf/internal/tracker/mcptracker"
 	"github.com/eyelock/ynf/internal/workspace"
 	"github.com/oklog/ulid/v2"
@@ -526,7 +527,17 @@ func newTracker(name string, cfg map[string]any) (string, tracker.Tracker, error
 			return "", nil, err
 		}
 		return t.Host(), t, nil
+	case "command":
+		c, err := cmdtracker.Parse(cfg)
+		if err != nil {
+			return "", nil, err
+		}
+		t, err := cmdtracker.New(c)
+		if err != nil {
+			return "", nil, err
+		}
+		return t.Host(), t, nil
 	default:
-		return "", nil, fmt.Errorf("provider %q: trackers here are mcp; GitHub's issues come with its forge", p)
+		return "", nil, fmt.Errorf("provider %q: trackers here are mcp or command; GitHub's issues come with its forge", p)
 	}
 }

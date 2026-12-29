@@ -142,7 +142,7 @@ A search that finds a job which already has an item looks at its latest round:
 |---|---|
 | In progress, `merged`, `escalated`, `quarantined` or `ignored` | Nothing |
 | `done`, or closed because the signal cleared before a pull request | A new round, when the ticket reads as open |
-| Pull request closed unmerged | Nothing, unless the job has a signal that item never saw. An `mcp` tracker's jobs carry no signals, so never |
+| Pull request closed unmerged | Nothing, unless the job has a signal that item never saw. An `mcp` tracker's jobs carry no signals, so never; a `command` tracker's carry those its `search` gives |
 
 ## Telling a person
 

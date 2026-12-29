@@ -406,3 +406,20 @@ func TestAFailedCronLookIsMadeAgain(t *testing.T) {
 		t.Fatalf("%v", s.looks)
 	}
 }
+
+// TestASearchThatWantsFullNames: a search may be asked with host/owner/name, though the
+// repository is enrolled without its host.
+func TestASearchThatWantsFullNames(t *testing.T) {
+	s := alerts("A-1")
+	s.how = tracker.Search{Can: true, Scoped: true, FullNames: true}
+	h := withTracker(t, "[o/r]", s)
+	if err := h.e.Sweep(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.looks) != 1 || s.looks[0] != "github.com/o/r" {
+		t.Fatalf("%v", s.looks)
+	}
+	if it, err := load(t, h, "A-1"); err != nil || it.Repo != "o/r" {
+		t.Fatalf("%+v %v", it, err)
+	}
+}
