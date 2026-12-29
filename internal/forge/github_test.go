@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/eyelock/ynf/internal/forge"
 	"github.com/eyelock/ynf/internal/tracker"
@@ -24,6 +25,8 @@ type fakeGitHub struct {
 	comments []string
 	opened   map[string]any
 	labelled []string
+	// moreReviews adds a second page of reviews.
+	moreReviews bool
 }
 
 func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -64,7 +67,15 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			map[string]any{"context": "legacy", "state": "error"},
 			map[string]any{"context": "slow", "state": "pending"},
 		}})
+	case p == "/repos/o/r/pulls/7/reviews" && r.URL.Query().Get("page") == "2":
+		reply([]any{
+			map[string]any{"user": map[string]any{"login": "d"}, "state": "CHANGES_REQUESTED", "submitted_at": "2026-01-02T05:00:00Z"},
+			map[string]any{"user": map[string]any{"login": "e"}, "state": "CHANGES_REQUESTED", "submitted_at": "2026-01-02T04:00:00Z"},
+		})
 	case p == "/repos/o/r/pulls/7/reviews":
+		if f.moreReviews {
+			w.Header().Set("Link", fmt.Sprintf(`<%srepos/o/r/pulls/7/reviews?page=2>; rel="next"`, base))
+		}
 		reply([]any{
 			map[string]any{"user": map[string]any{"login": "a"}, "state": "CHANGES_REQUESTED"},
 			map[string]any{"user": map[string]any{"login": "a"}, "state": "APPROVED"},
@@ -225,6 +236,18 @@ func TestPullRequestFacts(t *testing.T) {
 	}
 	if p.CIState() != "success" {
 		t.Fatalf("only the required lint check gates, and it passed: got %s", p.CIState())
+	}
+}
+
+func TestTheNewestStandingChangesRequestIsDated(t *testing.T) {
+	g, f := setup(t)
+	f.moreReviews = true
+	p, err := g.PullRequest(context.Background(), "o/r", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := time.Date(2026, 1, 2, 5, 0, 0, 0, time.UTC); !p.ChangesRequested || !p.ChangesRequestedAt.Equal(want) {
+		t.Fatalf("changes=%v at=%v, want %v from the second page", p.ChangesRequested, p.ChangesRequestedAt, want)
 	}
 }
 

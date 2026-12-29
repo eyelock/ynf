@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 
 	"go.opentelemetry.io/otel/propagation"
@@ -59,12 +60,10 @@ func Environ(ctx context.Context, environ []string) []string {
 	if len(c) == 0 {
 		return environ
 	}
-	out := make([]string, 0, len(environ)+2)
-	for _, kv := range environ {
-		if k, _, _ := strings.Cut(kv, "="); k != "TRACEPARENT" && k != "TRACESTATE" {
-			out = append(out, kv)
-		}
-	}
+	out := slices.DeleteFunc(slices.Clone(environ), func(kv string) bool {
+		k, _, _ := strings.Cut(kv, "=")
+		return k == "TRACEPARENT" || k == "TRACESTATE"
+	})
 	for _, k := range []string{"TRACEPARENT", "TRACESTATE"} {
 		if v, ok := c[k]; ok {
 			out = append(out, k+"="+v)

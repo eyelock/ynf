@@ -59,6 +59,9 @@ type Item struct {
 	// CICountedSHA is the head commit whose failing CI the failure counters already include, so a
 	// failure that stays failed across polls is counted once. Empty until a failure is counted.
 	CICountedSHA string `json:"ci_counted_sha,omitempty"`
+	// ChangesActedAt is when the newest changes request ynf has reacted to was submitted. A
+	// reviewer's request stands after ynf pushes a fix, so only a newer one reacts again.
+	ChangesActedAt time.Time `json:"changes_acted_at,omitzero"`
 	// NoCI is when ynf first saw the head commit with no check or status at all, kept only while
 	// that is true: the decision to escalate reads it.
 	NoCI     *NoCI `json:"no_ci,omitempty"`

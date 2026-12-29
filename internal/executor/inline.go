@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"os/exec"
 	"os/user"
@@ -24,6 +25,8 @@ import (
 type Inline struct {
 	// User is the user runs run as; default ynh, the user an agent image is built for.
 	User string
+	// Lookup finds the run user; nil is user.Lookup. For tests.
+	Lookup func(name string) (*user.User, error)
 	// Chown changes a path's owner; nil is os.Lchown. For tests.
 	Chown func(path string, uid, gid int) error
 	// Credential sets the user a command runs as; nil runs it as that user. For tests.
@@ -48,12 +51,18 @@ func (in Inline) Run(ctx context.Context, j Job) (Output, error) {
 	if name == "" {
 		name = "ynh"
 	}
-	u, err := user.Lookup(name)
+	u, err := in.lookup(name)
 	if err != nil {
 		return Output{}, fmt.Errorf("inline: the run user %q: %w", name, err)
 	}
-	uid, _ := strconv.Atoi(u.Uid)
-	gid, _ := strconv.Atoi(u.Gid)
+	uid, err := parseID(u.Uid)
+	if err != nil {
+		return Output{}, fmt.Errorf("inline: the run user %q has an unusable uid: %w", name, err)
+	}
+	gid, err := parseID(u.Gid)
+	if err != nil {
+		return Output{}, fmt.Errorf("inline: the run user %q has an unusable gid: %w", name, err)
+	}
 	if uid == os.Getuid() {
 		return Output{}, fmt.Errorf("inline: ynf runs as %s, the run user: run ynf as another user, or the run could read its credentials", name)
 	}
@@ -89,6 +98,27 @@ func (in Inline) Run(ctx context.Context, j Job) (Output, error) {
 		}
 	}
 	return runAs(ctx, j.Timeout, j.Worktree, j.Argv[0], j.Argv[1:], env, func(c *exec.Cmd) { set(c, uint32(uid), uint32(gid)) })
+}
+
+// parseID reads a numeric user or group id: any unsigned 32-bit number but the last, which is
+// -1 and means "leave the owner alone" to chown. Anything else is refused, so it can never wrap
+// into some other user, root included. Where an int is 32 bits, an id it cannot hold is refused too.
+func parseID(s string) (int, error) {
+	n, err := strconv.ParseUint(s, 10, 32)
+	if err != nil {
+		return 0, fmt.Errorf("id %q is not a user or group id: %w", s, err)
+	}
+	if n == math.MaxUint32 || n > math.MaxInt {
+		return 0, fmt.Errorf("id %q is out of range", s)
+	}
+	return int(n), nil
+}
+
+func (in Inline) lookup(name string) (*user.User, error) {
+	if in.Lookup != nil {
+		return in.Lookup(name)
+	}
+	return user.Lookup(name)
 }
 
 func (in Inline) chownAll(paths []string, uid, gid int) error {
