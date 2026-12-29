@@ -35,7 +35,7 @@ type Config struct {
 	Site   string `json:"site"`
 	Server struct {
 		// Command starts a server that speaks MCP on stdin and stdout; it receives only the
-		// variables named in Env, and PATH and HOME.
+		// variables named in Env, PATH and HOME, and YNR_RESOURCE_ATTRIBUTES when ynf has it.
 		Command []string `json:"command"`
 		Env     []string `json:"env"`
 		// URL is a server reached over HTTP; TokenEnv names the variable holding its bearer token.
