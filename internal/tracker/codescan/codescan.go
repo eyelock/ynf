@@ -17,6 +17,7 @@ import (
 	"github.com/eyelock/ynf/internal/forge"
 	"github.com/eyelock/ynf/internal/policy"
 	"github.com/eyelock/ynf/internal/tracker"
+	"github.com/eyelock/ynf/internal/tracker/ghkey"
 )
 
 // Name is the tracker a lane can use without declaring it, with the default settings.
@@ -110,19 +111,10 @@ type job struct {
 	alert            int
 }
 
-// part makes a tool's or a rule's name safe in a key: no space, no slash (so a reference can be
-// written <tracker>/<key>), no # (which ends an issue key) and no "..", which a branch cannot hold.
-func part(s string) string {
-	s = strings.ReplaceAll(url.PathEscape(s), ":", "%3A")
-	s = strings.ReplaceAll(s, "~", "%7E")
-	s = strings.ReplaceAll(s, "%2F", "~")
-	return strings.ReplaceAll(s, "..", ".%2E")
-}
-
 // key is the job's: code-scanning:owner:name:tool:rule, and :number when a job is one alert.
 func key(repo string, tool, rule string, alert int) string {
 	owner, name, _ := strings.Cut(repo, "/")
-	k := keyPrefix + owner + ":" + name + ":" + part(tool) + ":" + part(rule)
+	k := keyPrefix + owner + ":" + name + ":" + ghkey.Part(tool) + ":" + ghkey.Part(rule)
 	if alert > 0 {
 		k += ":" + strconv.Itoa(alert)
 	}
@@ -136,13 +128,12 @@ func parseKey(k string) (job, error) {
 	if !IsKey(k) || len(f) < 5 || len(f) > 6 {
 		return job{}, fmt.Errorf("%q: %w", k, errKey)
 	}
-	unpart := func(s string) (string, error) { return url.PathUnescape(strings.ReplaceAll(s, "~", "%2F")) }
 	j := job{repo: f[1] + "/" + f[2]}
 	var err error
-	if j.tool, err = unpart(f[3]); err != nil {
+	if j.tool, err = ghkey.Unpart(f[3]); err != nil {
 		return job{}, fmt.Errorf("%q: %w", k, errKey)
 	}
-	if j.rule, err = unpart(f[4]); err != nil {
+	if j.rule, err = ghkey.Unpart(f[4]); err != nil {
 		return job{}, fmt.Errorf("%q: %w", k, errKey)
 	}
 	if len(f) == 6 {
@@ -158,14 +149,6 @@ func (t *Tracker) wanted(a forge.Alert) bool {
 	return a.Rule != "" && slices.Index(severities, a.Severity) >= slices.Index(severities, t.cfg.MinSeverity)
 }
 
-// name is a repository's owner/name, without the forge's host.
-func name(repo string) string {
-	if p := strings.Split(repo, "/"); len(p) == 3 {
-		return p[1] + "/" + p[2]
-	}
-	return repo
-}
-
 // Searching implements tracker.Searcher.
 func (t *Tracker) Searching() tracker.Search {
 	return tracker.Search{Can: true, Scoped: true, NamesRepo: true}
@@ -173,7 +156,7 @@ func (t *Tracker) Searching() tracker.Search {
 
 // Search implements tracker.Searcher.
 func (t *Tracker) Search(ctx context.Context, repo string) ([]tracker.Job, error) {
-	repo = name(repo)
+	repo = ghkey.Name(repo)
 	alerts, err := t.fg.CodeAlerts(ctx, repo, "")
 	if err != nil {
 		return nil, err
@@ -236,7 +219,7 @@ func (t *Tracker) Get(ctx context.Context, k string) (facts.Ticket, tracker.Text
 		ft.CheckedAt = &at
 	}
 
-	ft.Labels = []string{"rule:" + label(j.rule), "tool:" + label(j.tool)}
+	ft.Labels = []string{"rule:" + ghkey.Label(j.rule), "tool:" + ghkey.Label(j.tool)}
 	top := -1
 	var body strings.Builder
 	for _, a := range alerts {
@@ -255,19 +238,9 @@ func (t *Tracker) Get(ctx context.Context, k string) (facts.Ticket, tracker.Text
 	}, nil
 }
 
-// label makes a name one a label can hold.
-func label(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("._/-", r) {
-			return r
-		}
-		return '-'
-	}, s)
-}
-
 // Check reports whether the alerts of repo can be read, for ynf trackers and doctor.
 func (t *Tracker) Check(ctx context.Context, repo string) error {
-	_, err := t.fg.CodeAlerts(ctx, name(repo), "")
+	_, err := t.fg.CodeAlerts(ctx, ghkey.Name(repo), "")
 	return err
 }
 

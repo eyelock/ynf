@@ -29,7 +29,6 @@ import (
 	"github.com/eyelock/ynf/internal/store"
 	"github.com/eyelock/ynf/internal/telemetry"
 	"github.com/eyelock/ynf/internal/tracker"
-	"github.com/eyelock/ynf/internal/tracker/codescan"
 	"github.com/eyelock/ynf/internal/workspace"
 )
 
@@ -617,19 +616,21 @@ func (e *Engine) instance(t tracker.Ref, name string) (tracker.Tracker, error) {
 	n, named := e.named[name]
 	tr, ok := e.Trackers[t.Host]
 	e.mu.Unlock()
-	// A code scanning key names its tracker itself, so a reference with no name still finds it.
-	if codescan.IsKey(t.Key) {
-		if !named || n.scan == nil {
-			name = codescan.Name
+	// An alert job's key names its source itself, so a reference with no name still finds it.
+	if source, builtin, _, ok := alertKey(t.Key); ok {
+		if !named || n.gh == nil || n.gh.source != source {
+			name = builtin
 		}
-		if s, err := e.scanner(name, t.Host); err == nil {
+		if s, err := e.sourced(name, t.Host); err == nil {
 			return s, nil
 		} else if e.isForge(t.Host) {
 			return nil, err
 		}
+	} else if named && n.gh != nil && e.isForge(t.Host) {
+		return e.sourced(name, t.Host)
 	}
 	switch {
-	case named && n.scan == nil && n.host == t.Host:
+	case named && n.gh == nil && n.host == t.Host:
 		return n.tr, nil
 	case ok:
 		return tr, nil
@@ -644,9 +645,8 @@ type namedTracker struct {
 	host string
 	cfg  string // its configuration, so that an unchanged one keeps its instance
 	tr   tracker.Tracker
-	// scan is set for a code scanning tracker, which has no host or instance of its own: it is
-	// made for whichever forge a repository is on.
-	scan *codescan.Config
+	// gh is set for a tracker with provider: github, which has no host or instance of its own.
+	gh *ghSource
 }
 
 // namedFor is the tracker configured as name, or the built-in one of that name.
@@ -654,18 +654,19 @@ func (e *Engine) namedFor(name string) (namedTracker, bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	n, ok := e.named[name]
-	if !ok && name == codescan.Name {
-		c := codescan.Default()
-		n, ok = namedTracker{scan: &c}, true
+	if !ok {
+		if s := builtinSource(name); s != nil {
+			n, ok = namedTracker{gh: s}, true
+		}
 	}
 	return n, ok
 }
 
-// scanner is the code scanning tracker configured as name, for the forge at host.
-func (e *Engine) scanner(name, host string) (*codescan.Tracker, error) {
+// sourced is the GitHub source's tracker configured as name, for the forge at host.
+func (e *Engine) sourced(name, host string) (checkedSource, error) {
 	n, ok := e.namedFor(name)
-	if !ok || n.scan == nil {
-		return nil, fmt.Errorf("no code scanning tracker is configured as %q", name)
+	if !ok || n.gh == nil {
+		return nil, fmt.Errorf("no github tracker is configured as %q", name)
 	}
 	fg := e.Forge
 	if host != e.forgeHost() {
@@ -673,11 +674,11 @@ func (e *Engine) scanner(name, host string) (*codescan.Tracker, error) {
 		fg = e.Forges[host].Forge
 		e.mu.Unlock()
 	}
-	scanning, ok := fg.(codescan.Forge)
+	s, ok := n.gh.make(host, fg)
 	if !ok {
-		return nil, fmt.Errorf("tracker %s: %s is not a forge with code scanning", name, host)
+		return nil, fmt.Errorf("tracker %s: %s is not a forge with %s", name, host, n.gh.what)
 	}
-	return codescan.New(*n.scan, host, scanning), nil
+	return s, nil
 }
 
 // ForgeInstance is a forge besides the default: its client, the git workspace that clones from
@@ -797,11 +798,11 @@ func (e *Engine) addTrackers(f *policy.Factory) error {
 			continue
 		}
 		if f.Trackers[name]["provider"] == "github" {
-			c, err := codescan.Parse(f.Trackers[name])
+			src, err := parseSource(f.Trackers[name])
 			if err != nil {
 				return fmt.Errorf("tracker %s: %w", name, err)
 			}
-			named[name] = namedTracker{cfg: string(b), scan: &c}
+			named[name] = namedTracker{cfg: string(b), gh: src}
 			continue
 		}
 		if e.NewTracker == nil {
@@ -819,7 +820,7 @@ func (e *Engine) addTrackers(f *policy.Factory) error {
 		e.Trackers = map[string]tracker.Tracker{}
 	}
 	for name, n := range old {
-		if named[name].cfg == n.cfg || n.scan != nil {
+		if named[name].cfg == n.cfg || n.gh != nil {
 			continue
 		}
 		closeTracker(n.tr)
@@ -829,7 +830,7 @@ func (e *Engine) addTrackers(f *policy.Factory) error {
 	}
 	e.named = named
 	for _, name := range slices.Sorted(maps.Keys(named)) {
-		if named[name].scan == nil {
+		if named[name].gh == nil {
 			e.Trackers[named[name].host] = named[name].tr
 		}
 	}
@@ -837,7 +838,7 @@ func (e *Engine) addTrackers(f *policy.Factory) error {
 }
 
 // TrackerHost is the host of the tracker the configuration repository names name, so a
-// reference can use the name (jira/PLAT-881) and still be stored by host. A code scanning tracker
+// reference can use the name (jira/PLAT-881) and still be stored by host. A github tracker
 // has no host of its own: it is the forge of the enrolled repository that key names.
 func (e *Engine) TrackerHost(ctx context.Context, name, key string) (string, error) {
 	if _, err := e.Factory(ctx); err != nil {
@@ -847,16 +848,22 @@ func (e *Engine) TrackerHost(ctx context.Context, name, key string) (string, err
 	switch {
 	case !ok:
 		return "", fmt.Errorf("no tracker is configured as %q", name)
-	case n.scan == nil:
+	case n.gh == nil:
 		return n.host, nil
 	}
 	return e.scanHost(ctx, key)
 }
 
-// scanHost is the forge of the enrolled repository a code scanning key names: the default forge
+// scanHost is the forge of the enrolled repository an alert job's key names: the default forge
 // when none is enrolled under that owner/name, and an error when one is on two forges.
 func (e *Engine) scanHost(ctx context.Context, key string) (string, error) {
-	repo, ok := codescan.Repo(key)
+	_, _, repo, ok := alertKey(key)
+	if !ok {
+		var err error
+		if repo, _, err = forge.ParseIssueKey(key); err == nil {
+			ok = true
+		}
+	}
 	if !ok {
 		return e.forgeHost(), nil
 	}

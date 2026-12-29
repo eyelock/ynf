@@ -515,7 +515,7 @@ func newForge(root string, author workspace.Author, api func(host string) string
 }
 
 // newTracker builds a tracker the configuration repository declares (ADR-003). GitHub's issues
-// come with its forge (forges:), and the engine itself makes a github code scanning tracker, so one
+// come with its forge (forges:), and the engine itself makes the trackers with provider: github, so one
 // built here is one that is not a forge.
 func newTracker(name string, cfg map[string]any) (string, tracker.Tracker, error) {
 	switch p, _ := cfg["provider"].(string); p {

@@ -136,6 +136,29 @@ ynf runs the program once for each call, without a shell, with JSON on stdin and
 `ynf trackers` checks the program is there without running it; `ynf ticket alerts/A-1` runs
 `get`.
 
+## GitHub issues matching a query
+
+To take a repository's own open issues by a search, with no `github.search` in each lane, declare
+the query once:
+
+```yaml
+trackers:
+  ghissues:
+    provider: github
+    source: issues
+    query: 'label:"ynf:ready"'     # required
+```
+
+ynf adds `repo:<owner/name> is:issue is:open` for each enrolled repository, and takes only that
+repository's issues. The jobs are the issues themselves, read, commented on and labelled through
+the forge, and done when the pull request merges. A lane names the tracker:
+
+```yaml
+intake:
+  - tracker: ghissues
+    every: 15m
+```
+
 ## Start work on a ticket
 
 ```bash

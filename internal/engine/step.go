@@ -489,6 +489,9 @@ func (s *step) act(a decide.Action, it item.Item, rp *RepoPolicy, lane policy.La
 	case decide.NewRound:
 		ev := s.newRound(it)
 		return &ev, nil
+	case decide.Tell:
+		ev := s.tell(a, it, lane)
+		return &ev, nil
 	case decide.Escalate, decide.Quarantine, decide.Comment, decide.Close:
 		verb := map[string]string{decide.Escalate: "escalated this", decide.Quarantine: "quarantined this", decide.Comment: "notes", decide.Close: "closed this"}[a.Kind]
 		body := fmt.Sprintf("**ynf** %s: %s\n\nLane `%s`, step `%s`.", verb, a.Reason, lane.Name, s.id)
@@ -503,6 +506,24 @@ func (s *step) act(a decide.Action, it item.Item, rp *RepoPolicy, lane policy.La
 		}
 	}
 	return nil, nil
+}
+
+// tell is a notify lane's one action: tell a person, on the ticket or, where it takes no
+// comments, as an escalation is told. It reports whether they were told, so that one who was not
+// is tried again.
+func (s *step) tell(a decide.Action, it item.Item, lane policy.Lane) event.Event {
+	m := marker(it.Key, a.Kind)
+	body := fmt.Sprintf("**ynf** needs a person: %s\n\nLane `%s`.", a.Reason, lane.Name)
+	err := s.comment(it, m, body)
+	if errors.Is(err, errNoComments) {
+		err = s.tellAPerson(it, lane, m, body)
+	}
+	s.e.log().Info("action", "item", it.Key, "action", a.Kind, "ok", err == nil)
+	s.recordAction(it.Key, ActionRecord{Action: a.Kind, OK: err == nil, Detail: errString(err)})
+	if err != nil {
+		s.e.log().Error("tell a person", "item", it.Key, "err", err)
+	}
+	return s.event(event.ActionDone, it, map[string]any{"action": a.Kind, "ok": err == nil, "reason": errString(err)})
 }
 
 // runLane runs the lane's runner on a fresh worktree and reports how it ended.
@@ -579,6 +600,11 @@ func (s *step) runLane(it item.Item, rp *RepoPolicy, lane policy.Lane, feedback 
 	blocked := func(err error) event.Event {
 		return finished(RunRecord{Runner: runnerName, RunnerDetected: detected, Executor: executorName,
 			Outcome: runner.OperatorError, Blocked: runner.BlockedKeyUnset, Detail: err.Error()})
+	}
+
+	// A lane that was a notify lane when the item was made may not be one now.
+	if isSecretJob(it.Ticket.Key) {
+		return fail(runner.OperatorError, fmt.Errorf("lane %s: a leaked secret is revoked by a person and never handed to a run; make the lane kind %s", lane.Name, policy.KindNotify))
 	}
 
 	var err error

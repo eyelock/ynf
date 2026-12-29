@@ -14,8 +14,8 @@ import (
 
 // tellAPerson is how an escalation reaches a person when the ticket takes no comments: a comment
 // on the pull request once there is one, else one issue per item in the repository the factory
-// names. The issue holds the item, the lane and a link; a code scanning job's item and link name
-// the repository and the rule, and no alert's file, line or message is written. With no such
+// names. The issue holds the item, the lane and a link; an alert job's item and link name
+// the repository and what it is grouped by, and no alert's file, line, message or value is written. With no such
 // repository it reports errNoComments, so the escalation is recorded as not told.
 func (s *step) tellAPerson(it item.Item, lane policy.Lane, commentMarker, comment string) error {
 	e := s.e
@@ -40,6 +40,9 @@ func (s *step) tellAPerson(it item.Item, lane policy.Lane, commentMarker, commen
 	body := fmt.Sprintf("**ynf** needs a person.\n\nItem: `%s`\nLane: `%s`\n", it.Key, lane.Name)
 	if s.text.URL != "" {
 		body += s.text.URL + "\n"
+	}
+	if lane.Kind == policy.KindNotify {
+		body += "This lane only tells a person: nothing is run. Deal with it where it is; a leaked secret is revoked first, then its alert resolved.\n"
 	}
 	m := marker(it.Key, "escalation")
 	_, err = telemetry.Call(s.ctx, e.Telemetry, telemetry.CallSystemForge, "open_issue", func(ctx context.Context) (int, error) {
@@ -111,8 +114,8 @@ func (e *Engine) EscalationNotes(ctx context.Context, f *policy.File) ([]policy.
 	for _, lane := range f.Names() {
 		for _, in := range f.Lanes[lane].Intake {
 			n, ok := e.namedFor(in.Tracker)
-			// Code scanning alerts take no comments; another tracker says.
-			if !ok || n.scan == nil && tracker.TakesOf(n.tr).Comments {
+			// Alerts take no comments; another tracker says.
+			if !ok || n.gh == nil && tracker.TakesOf(n.tr).Comments || n.gh != nil && n.gh.takes.Comments {
 				continue
 			}
 			out = append(out, policy.Problem{

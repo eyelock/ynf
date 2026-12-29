@@ -80,7 +80,7 @@ decision, which is what makes `ynf replay` (ADR-011) possible.
 ```yaml
 lanes:
   lint-paydown:
-    kind: originate                      # or: adopt
+    kind: originate                      # or: adopt, or notify (tell a person; no run)
     intake:
       - github.search: 'repo:eyelock/ynh is:issue is:open label:"ynf:lint"'
         every: 15m

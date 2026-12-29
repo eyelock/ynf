@@ -45,6 +45,8 @@ or approval prompts on this machine.
 | run as a job or in CI | factory image, `ynf handle` | how-to/run-the-factory-image.md |
 | use JIRA, another tracker or a command as a tracker | `ynf trackers` checks each one | how-to/connect-a-tracker.md |
 | fix code scanning alerts | the built-in `ghcodescan` tracker | how-to/fix-code-scanning-alerts.md |
+| fix Dependabot alerts | the built-in `ghdeps` tracker | how-to/fix-dependency-alerts.md |
+| be told of leaked secrets | a `notify` lane with `ghsecrets` | how-to/be-told-of-leaked-secrets.md |
 | see what happened | `ynf items ls`, `ynf items show <item>`, `ynf items log <item>`, `ynf stats`, `ynf replay <item>` | tutorial/ynf/04-what-it-decided-and-why.md |
 | put a stuck item back | fix the cause, then `ynf items retry <item>` | tutorial/ynf/06-when-things-go-wrong.md |
 | stop a lane | `ynf pause <lane> --reason <text>`, later `ynf resume <lane> --reason <text>` | tutorial/ynf/06-when-things-go-wrong.md |

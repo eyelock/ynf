@@ -164,6 +164,9 @@ func (e *Engine) shadowTargets(ctx context.Context, req ShadowRequest) ([]*shado
 			}
 			continue
 		}
+		if lane.Kind == policy.KindNotify {
+			return nil, refuse("lane %s only tells a person: there is no run to measure", lane.Name)
+		}
 		if lane.Kind == "adopt" {
 			return nil, refuse("lane %s adopts pull requests; shadow mode takes tickets that were closed by a merged pull request, so it cannot measure an adopting lane yet", lane.Name)
 		}

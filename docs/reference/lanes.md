@@ -15,7 +15,7 @@ built-in starter or a copy: see [Adding a lane](cli.md#adding-a-lane).
 
 | Key | Meaning | Today |
 |---|---|---|
-| `kind` | `originate` (ynf opens the branch and pull request) or `adopt` (someone else's pull request) | both. An adopted pull request is watched until its guard holds, never adopted from a fork or while a draft, and gets ynf's commit pushed on top, never forced; if the author pushes while ynf works, ynf starts again from their new head |
+| `kind` | `originate` (ynf opens the branch and pull request), `adopt` (someone else's pull request) or `notify` (nothing runs: see [Notify lanes](#notify-lanes)) | all three. An adopted pull request is watched until its guard holds, never adopted from a fork or while a draft, and gets ynf's commit pushed on top, never forced; if the author pushes while ynf works, ynf starts again from their new head |
 | `enabled` | `false` switches the lane off: its items are tracked and ignored | yes |
 | `intake` | Where work comes from: see [Intake](#intake) | `github.search` and `tracker`, each with `every` or `cron`; GitHub webhooks (`ynf serve --listen`, `ynf handle`) step tracked items at once and sweep for new ones; `jira.search` and topics are read and skipped |
 | `guards.eligible` | A CEL expression over structured facts; false means ignored | yes |
@@ -45,6 +45,15 @@ built-in starter or a copy: see [Adding a lane](cli.md#adding-a-lane).
 | `retention` | How long a step's run folder under `<work_dir>/steps` (task text, trajectories, logs, the run's ynh home) is kept before ynf removes it. Removal happens at the start of each sweep. A duration. `seen/` dedupe keys are separate: they expire 7 days after first seen (ADR-003) | yes (default `90d`, ADR-010; `defaults.retention` applies when the lane sets none) |
 | `no_ci_after` | How long a proposed head commit may have no check or status at all before the item reacts with `when.no_ci`, which escalates unless the lane says otherwise. A duration; `0s` switches it off | yes (default `30m`; also in `defaults`) |
 | `id` | The lane's own id in telemetry, which stays fixed if the repository that defines it moves. Without one, a lane's id is where it is defined, host first, then its name: `github.com/example-org/factory-config#lint-paydown` for a lane in the configuration repository (wherever a repository overrides it), with the factory's folder after the repository when it has one (`github.com/example-org/factories/factories/docs#typos`), `github.com/eyelock/ynh#docs-refresh` for one the repository defines itself (ADR-006). Letters, digits and `. _ ~ : @ / # -` | yes |
+
+## Notify lanes
+
+A lane of kind `notify` runs nothing: it has `intake`, and may have `guards`, `labels` and
+`enabled`, but no `run`, `when` or `pr`. Each new job tells a person once, on the ticket where it
+takes comments and otherwise as [Telling a person](#telling-a-person) says. The item is then
+`escalated` until its ticket closes, when it is `closed`. A person who could not be told is tried
+again every [`poll.review`](configuration.md). `ynf start` does not take work for a notify lane.
+The `ghsecrets` tracker is refused on any other kind.
 
 ## Vendors, models and effort
 
@@ -78,14 +87,14 @@ intake:
   `adopt` lane.
 - **`tracker`** names a tracker that can search: one of the configuration repository's (an `mcp`
   tracker with [`search` and `hits`](configuration.md#the-configuration-repository), or any
-  `command` tracker), or `ghcodescan`, the built-in code scanning tracker, which needs no
-  declaring. The lane holds no query: finding, filtering and grouping the work are the tracker's.
+  `command` tracker), a [`github` one](configuration.md#the-configuration-repository), or a built-in
+  one that needs no declaring: `ghcodescan`, `ghdeps` or `ghsecrets`. The lane holds no query: finding, filtering and grouping the work are the tracker's.
   The item records the tracker's name; if that name is later removed, the tracker declared for the
-  ticket's host is used. A code scanning job falls back to `ghcodescan` instead. The item is still
+  ticket's host is used. An alert job falls back to its source's built-in tracker instead. The item is still
   keyed by host and ticket key. An `adopt` lane cannot have one. With more than one repository
   enrolled, an `mcp` tracker must say whose each job is: a `{repo}` argument of `search`, or a
   mapped `fields.repo`. A `command` tracker needs neither, as each of its searches names one
-  repository, and nor does a code scanning tracker. A job whose ticket names another repository is
+  repository, and nor does a `github` tracker. A job whose ticket names another repository is
   left alone.
 - **`jira.search`** is accepted and skipped, and `ynf lanes validate` says to use `tracker`
   instead.
@@ -149,7 +158,7 @@ A search that finds a job which already has an item looks at its latest round:
 | In progress, `merged`, `escalated`, `quarantined` or `ignored` | Nothing |
 | [Dismissed](cli.md#dismissing-an-item) | Nothing, unless the job has a signal that item never held |
 | `done`, or closed because the signal cleared before a pull request | A new round, when the ticket reads as open |
-| Pull request closed unmerged | Nothing, unless the job has a signal that item never saw. An `mcp` tracker's jobs carry no signals, so never; a `command` tracker's carry those its `search` gives; a [code scanning](configuration.md#the-configuration-repository) job's signals are its alerts |
+| Pull request closed unmerged | Nothing, unless the job has a signal that item never saw. An `mcp` tracker's jobs carry no signals, so never; a `command` tracker's carry those its `search` gives; a [code scanning](configuration.md#the-configuration-repository) job's signals are its alerts, as are a Dependabot or secret scanning job's |
 
 ## When an item is stopped
 
@@ -178,9 +187,9 @@ ticket is closed, and goes on to `merged` if the lane is switched back on first.
 Where a ticket takes no comments, an escalation or quarantine goes to the pull request, as a
 comment, once there is one. Before that, ynf opens one issue per item in the repository the
 factory names in [`escalations`](configuration.md#the-configuration-repository), holding only the
-item, the lane and a link to the ticket. The reason is not written there. For a code scanning
-job the item and the link name the repository and the rule; no alert's file, line or message is
-written. Make that repository private. With no `escalations`, the escalation is recorded as not told;
+item, the lane and a link to the ticket. The reason is not written there. For an alert job the
+item and the link name the repository and what the job is grouped by (a rule, a package or an
+alert number); no alert's file, line, message or secret is written. Make that repository private. With no `escalations`, the escalation is recorded as not told;
 `ynf lanes validate --repo` and `ynf doctor` warn of it.
 
 **Defaults.** `defaults.ynh` gives `vendor`, `model` and `effort` to every lane on the ynh runner: one

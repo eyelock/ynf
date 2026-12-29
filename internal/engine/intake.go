@@ -19,6 +19,7 @@ import (
 	"github.com/eyelock/ynf/internal/store"
 	"github.com/eyelock/ynf/internal/telemetry"
 	"github.com/eyelock/ynf/internal/tracker"
+	"github.com/eyelock/ynf/internal/tracker/ghsecrets"
 )
 
 type lookNowKey struct{}
@@ -203,8 +204,8 @@ func (e *Engine) searchable(name, host string, repos int) (namedTracker, tracker
 	if !ok {
 		return n, nil, fmt.Errorf("no tracker is configured as %q", name)
 	}
-	if n.scan != nil {
-		s, err := e.scanner(name, host)
+	if n.gh != nil {
+		s, err := e.sourced(name, host)
 		if err != nil {
 			return n, nil, err
 		}
@@ -232,12 +233,25 @@ func (e *Engine) CheckTrackerIntakes(ctx context.Context, f *policy.File) error 
 			if in.Tracker == "" {
 				continue
 			}
-			if _, _, err := e.searchable(in.Tracker, e.forgeHost(), len(enrolled)); err != nil {
+			n, _, err := e.searchable(in.Tracker, e.forgeHost(), len(enrolled))
+			if err == nil {
+				err = secretsNeedNotify(f.Lanes[lane].Kind, in.Tracker, n)
+			}
+			if err != nil {
 				errs = append(errs, fmt.Errorf("lane %s: %w", lane, err))
 			}
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// secretsNeedNotify refuses a secret scanning tracker on any lane that would run something: a
+// leaked secret is revoked by a person, never handed to an agent.
+func secretsNeedNotify(kind, name string, n namedTracker) error {
+	if kind != policy.KindNotify && n.gh != nil && n.gh.source == ghsecrets.Source {
+		return fmt.Errorf("tracker %s: secret scanning alerts are only for a lane of kind %s", name, policy.KindNotify)
+	}
+	return nil
 }
 
 // searchTracker asks a tracker for the repository's jobs, tracks the new ones, and reports
@@ -249,6 +263,9 @@ func (e *Engine) searchTracker(ctx context.Context, repo string, lane policy.Lan
 	}
 	host, _ := e.splitRepo(repo)
 	n, s, err := e.searchable(name, host, len(enrolled))
+	if err == nil {
+		err = secretsNeedNotify(lane.Kind, name, n)
+	}
 	if err != nil {
 		return false, fmt.Errorf("lane %s: %w", lane.Name, err)
 	}
