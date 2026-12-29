@@ -102,8 +102,10 @@ func Setup(ctx context.Context, o Options) *T {
 	}
 	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(error) { swallowed.Add(1) }))
 	t := &T{opts: o, stop: make(chan struct{})}
-	// The environment's resource first, so ynf's three identifying attributes win over it.
+	// Later wins: the session resource variable, then OTEL_RESOURCE_ATTRIBUTES, which an operator
+	// sets on purpose, then ynf's three identifying attributes (ynr ADR-006).
 	t.res, _ = resource.New(ctx,
+		resource.WithAttributes(sessionAttributes(o.Environ)...),
 		resource.WithFromEnv(),
 		resource.WithTelemetrySDK(),
 		resource.WithAttributes(

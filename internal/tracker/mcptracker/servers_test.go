@@ -21,17 +21,21 @@ func TestMain(m *testing.M) {
 		if os.Getenv("GITHUB_TOKEN") != "" {
 			f.labels = append(f.labels, "leaked")
 		}
+		if v := os.Getenv("YNR_RESOURCE_ATTRIBUTES"); v != "" {
+			f.labels = append(f.labels, "session-"+v)
+		}
 		_ = f.server().Run(context.Background(), &mcp.StdioTransport{})
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
 }
 
-// TestAServerStartedByCommand: ynf starts the tracker's server itself, giving it only PATH, HOME
-// and the variables the tracker names: never ynf's forge token.
+// TestAServerStartedByCommand: ynf starts the tracker's server itself, giving it only PATH, HOME,
+// the session resource variable and the variables the tracker names: never ynf's forge token.
 func TestAServerStartedByCommand(t *testing.T) {
 	t.Setenv("JIRA_TOKEN", "t0k")
 	t.Setenv("GITHUB_TOKEN", "forge-secret")
+	t.Setenv("YNR_RESOURCE_ATTRIBUTES", "ynh.session.id=s1")
 	c := config(t, map[string]any{"labels": "{labels}"})
 	c.Server.Command = []string{os.Args[0], "-test.run=^$"}
 	c.Server.Env = []string{"JIRA_TOKEN", "YNF_FAKE_MCP"}
@@ -45,7 +49,7 @@ func TestAServerStartedByCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(ft.Labels, ",") != "from-t0k" {
+	if strings.Join(ft.Labels, ",") != "from-t0k,session-ynh.session.id=s1" {
 		t.Fatalf("the server's environment: %v", ft.Labels)
 	}
 	if err := tr.Close(); err != nil {

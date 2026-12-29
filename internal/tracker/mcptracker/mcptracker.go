@@ -237,9 +237,10 @@ func (t *Tracker) dial(ctx context.Context) (*mcp.ClientSession, error) {
 		return client().Connect(ctx, &mcp.StreamableClientTransport{Endpoint: s.URL, HTTPClient: hc}, nil)
 	}
 	// The server is started with ynf's credentials for this tracker and nothing else of its
-	// environment, so it cannot read ynf's forge token.
+	// environment but the session it runs in, so it cannot read ynf's forge token.
 	cmd := exec.Command(s.Command[0], s.Command[1:]...)
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME")}
+	cmd.Env = append(cmd.Env, telemetry.ChildSessionResource()...)
 	for _, name := range s.Env {
 		if v, ok := os.LookupEnv(name); ok {
 			cmd.Env = append(cmd.Env, name+"="+v)

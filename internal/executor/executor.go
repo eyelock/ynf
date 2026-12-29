@@ -149,6 +149,9 @@ func (d Docker) Args(j Job, name, network string) ([]string, error) {
 		}
 		env["NO_PROXY"], env["no_proxy"] = "localhost,127.0.0.1", "localhost,127.0.0.1"
 	}
+	if v, ok := os.LookupEnv(telemetry.SessionResourceEnv); ok {
+		env[telemetry.SessionResourceEnv] = v
+	}
 	for k, v := range j.Env {
 		if j.NoOTLP && strings.HasPrefix(k, "OTEL_EXPORTER_OTLP_") {
 			continue
@@ -177,13 +180,16 @@ func (d Docker) ProxyArgs(j Job, name string) []string {
 	if image == "" {
 		image = "alpine:3.20"
 	}
-	return []string{"run", "-d", "--rm", "--name", name, "--network", "bridge",
+	args := []string{"run", "-d", "--rm", "--name", name, "--network", "bridge",
 		"--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only",
 		"--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
 		"-v", d.ProxyBinary + ":/ynf:ro",
-		"-v", j.RunDir + ":" + RunDir,
-		image, "/ynf", "egress-proxy", "--listen", ":" + proxyPort,
-		"--allow", strings.Join(j.Egress, ","), "--log", RunDir + "/egress.jsonl"}
+		"-v", j.RunDir + ":" + RunDir}
+	for _, kv := range telemetry.ChildSessionResource() {
+		args = append(args, "-e", kv)
+	}
+	return append(args, image, "/ynf", "egress-proxy", "--listen", ":"+proxyPort,
+		"--allow", strings.Join(j.Egress, ","), "--log", RunDir+"/egress.jsonl")
 }
 
 // Run implements Executor.
@@ -324,6 +330,8 @@ var hostEnvKeys = map[string]bool{
 	"YNH_HOME":    true,
 	"HTTPS_PROXY": true, "HTTP_PROXY": true, "NO_PROXY": true,
 	"https_proxy": true, "http_proxy": true, "no_proxy": true,
+	// The session ynf runs in, for the run's telemetry (ynr ADR-006).
+	telemetry.SessionResourceEnv: true,
 }
 
 // hostEnv filters environ down to the variables a process run may inherit.

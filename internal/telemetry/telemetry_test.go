@@ -25,7 +25,7 @@ func TestMain(m *testing.M) {
 	// The tests choose where telemetry goes through Options.Environ; the real environment's
 	// resource settings and a developer's own TRACEPARENT must not leak in.
 	for _, kv := range os.Environ() {
-		if k, _, _ := strings.Cut(kv, "="); k == "YNR_SPOOL" || strings.HasPrefix(k, "OTEL_") || k == "TRACEPARENT" || k == "TRACESTATE" {
+		if k, _, _ := strings.Cut(kv, "="); k == "YNR_SPOOL" || k == "YNR_RESOURCE_ATTRIBUTES" || strings.HasPrefix(k, "OTEL_") || k == "TRACEPARENT" || k == "TRACESTATE" {
 			_ = os.Unsetenv(k)
 		}
 	}
