@@ -183,8 +183,8 @@ always read at its root, from its default branch. The factory folder holds:
   are enrolled as `host/owner/name`, and everything about them (searches, clones, pushes, pull
   requests, labels, webhooks) goes to that forge with that token.
   A tracker that is not a forge, such as JIRA Cloud or Data Center, is declared by name with
-  `provider: mcp`: its `site`, its MCP `server` (a `command` started with only PATH, HOME and
-  the variables in its `env`, or a `url` with a `token_env` bearer token), the tool and arguments
+  `provider: mcp`: its `site`, its MCP `server` (a `command` started with only PATH, HOME,
+  `YNR_RESOURCE_ATTRIBUTES` when ynf has it, and the variables in its `env`, or a `url` with a `token_env` bearer token), the tool and arguments
   for `get`, and for `comment` and `label` where the tracker takes those writes, CEL `fields` that read the get tool's result (`title`,
   `body`, `labels`, `status`, `repo` when the ticket names its repository in a structured
   field, and `comments`, a list of the text of each of the ticket's comments), and `closed_when`. ynf calls the tools directly, with no model, using its own

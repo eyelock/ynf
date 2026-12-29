@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -45,6 +46,7 @@ func (e *Engine) sweepLane(ctx context.Context, repo string, lane policy.Lane) e
 			e.reportEmpty(ctx, repo, lane, matched, github)
 		}
 	}()
+	seen := map[string]int{}
 	for _, in := range lane.Intake {
 		var id string
 		var look func() (bool, error)
@@ -59,8 +61,12 @@ func (e *Engine) sweepLane(ctx context.Context, repo string, lane policy.Lane) e
 			e.log().Warn("intake not supported yet", "lane", lane.Name, "intake", in)
 			continue
 		}
+		// Intakes that ask the same thing on different schedules each keep their own record.
+		if seen[id]++; seen[id] > 1 {
+			id += "\x00" + strconv.Itoa(seen[id])
+		}
 		key := lookKey(repo, lane.Name, id)
-		due, last, version, err := e.lookDue(ctx, key, in.Interval())
+		due, last, version, err := e.lookDue(ctx, key, in)
 		if err != nil {
 			return err
 		}
@@ -68,7 +74,7 @@ func (e *Engine) sweepLane(ctx context.Context, repo string, lane policy.Lane) e
 			waiting = true
 			continue
 		}
-		next := lookRecord{At: e.Now(), Settle: last.Settle}
+		next := lookRecord{At: e.Now(), Settle: last.Settle, Cron: in.Cron, Since: last.Since}
 		if settle, ok := ctx.Value(settleKey{}).(time.Time); ok {
 			next.Settle = settle
 		}
@@ -91,9 +97,12 @@ func (e *Engine) sweepLane(ctx context.Context, repo string, lane policy.Lane) e
 
 // lookRecord is when an intake was last looked at successfully.
 type lookRecord struct {
-	At time.Time `json:"at"`
+	At time.Time `json:"at,omitzero"`
 	// Settle keeps the intake due until it has been looked at then or later.
 	Settle time.Time `json:"settle,omitzero"`
+	// Cron is the expression a cron intake is waiting on, and Since when it was first seen.
+	Cron  string    `json:"cron,omitempty"`
+	Since time.Time `json:"since,omitzero"`
 }
 
 // lookKey is the store key of an intake's last look: by what it asks, so a changed query is
@@ -103,23 +112,52 @@ func lookKey(repo, lane, intake string) string {
 	return "look/" + repo + "/" + lane + "/" + hex.EncodeToString(sum[:8])
 }
 
-// lookDue reports whether an intake asked every so often is due: at 90% of its interval, so a
-// sweep that runs on the same period is not a whole period late, and at once when never looked at
-// or not yet settled. It also returns the last look's record and its version.
-func (e *Engine) lookDue(ctx context.Context, key string, every time.Duration) (bool, lookRecord, string, error) {
+// lookDue reports whether an intake is due, and returns the last look's record and its version.
+// One with every is due at 90% of its interval, so a sweep that runs on the same period is not a
+// whole period late, and at once when never looked at. One with cron is due when a scheduled time
+// has passed since the last look, or since its expression was first seen. LookNow, and a look not
+// yet settled, make either due.
+func (e *Engine) lookDue(ctx context.Context, key string, in policy.Intake) (bool, lookRecord, string, error) {
 	var r lookRecord
 	doc, version, err := e.Store.Get(ctx, key)
-	if errors.Is(err, store.ErrNotFound) {
-		return true, r, "", nil
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		version = ""
+	case err != nil:
+		return false, r, "", err
+	default:
+		if err := json.Unmarshal(doc, &r); err != nil {
+			return false, r, "", fmt.Errorf("%s: %w", key, err)
+		}
 	}
+	now, _ := ctx.Value(lookNowKey{}).(bool)
+	now = now || r.At.Before(r.Settle)
+	if in.Cron == "" {
+		every := in.Interval()
+		return now || version == "" || !e.Now().Before(r.At.Add(every/10*9)), r, version, nil
+	}
+	schedule, err := policy.ParseCron(in.Cron)
 	if err != nil {
 		return false, r, "", err
 	}
-	if err := json.Unmarshal(doc, &r); err != nil {
-		return false, r, "", fmt.Errorf("%s: %w", key, err)
+	if r.Cron != in.Cron {
+		r.Cron, r.Since = in.Cron, e.Now()
+		doc, err := json.Marshal(r)
+		if err != nil {
+			return false, r, "", err
+		}
+		switch version, err = e.Store.Put(ctx, key, doc, version); {
+		case errors.Is(err, store.ErrConflict):
+			return false, r, "", nil // another instance's sweep has it
+		case err != nil:
+			return false, r, "", err
+		}
 	}
-	now, _ := ctx.Value(lookNowKey{}).(bool)
-	return now || r.At.Before(r.Settle) || !e.Now().Before(r.At.Add(every/10*9)), r, version, nil
+	from := r.Since
+	if r.At.After(from) {
+		from = r.At
+	}
+	return now || !e.Now().Before(schedule.Next(from)), r, version, nil
 }
 
 func (e *Engine) looked(ctx context.Context, key, version string, r lookRecord) error {

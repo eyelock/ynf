@@ -13,7 +13,7 @@ import (
 // own with t.Setenv.
 func TestMain(m *testing.M) {
 	for _, kv := range os.Environ() {
-		if k, _, _ := strings.Cut(kv, "="); k == "YNR_SPOOL" || strings.HasPrefix(k, "OTEL_") || strings.HasPrefix(k, "TRACE") {
+		if k, _, _ := strings.Cut(kv, "="); k == "YNR_SPOOL" || k == "YNR_RESOURCE_ATTRIBUTES" || strings.HasPrefix(k, "OTEL_") || strings.HasPrefix(k, "TRACE") {
 			_ = os.Unsetenv(k)
 		}
 	}

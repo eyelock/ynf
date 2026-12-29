@@ -215,19 +215,39 @@ func closest(e *jsonschema.ValidationError, p *message.Printer) []Problem {
 }
 
 // onlyMissing is the names an alternative asks for when its only complaint is that the value at
-// depth lacks them.
+// depth lacks them. Settings any one of which would do are named together, in brackets.
 func onlyMissing(e *jsonschema.ValidationError, depth int) ([]string, bool) {
-	if k, ok := e.ErrorKind.(*kind.Required); ok && len(e.InstanceLocation) == depth {
-		names := make([]string, len(k.Missing))
-		for i, m := range k.Missing {
-			names[i] = strconv.Quote(m)
+	switch k := e.ErrorKind.(type) {
+	case *kind.Required:
+		if len(e.InstanceLocation) == depth {
+			names := make([]string, len(k.Missing))
+			for i, m := range k.Missing {
+				names[i] = strconv.Quote(m)
+			}
+			return names, true
 		}
-		return names, true
+	case *kind.AnyOf:
+		var either []string
+		for _, c := range e.Causes {
+			names, ok := onlyMissing(c, depth)
+			if !ok {
+				return nil, false
+			}
+			either = append(either, strings.Join(names, " and "))
+		}
+		if len(either) > 1 {
+			return []string{"(" + strings.Join(either, " or ") + ")"}, true
+		}
 	}
-	if len(e.Causes) == 1 {
-		return onlyMissing(e.Causes[0], depth)
+	var all []string
+	for _, c := range e.Causes {
+		names, ok := onlyMissing(c, depth)
+		if !ok {
+			return nil, false
+		}
+		all = append(all, names...)
 	}
-	return nil, false
+	return all, len(all) > 0
 }
 
 // wrongType reports an alternative that the value at depth is not even the kind of: another type,

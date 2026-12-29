@@ -17,7 +17,7 @@ built-in starter or a copy: see [Adding a lane](cli.md#adding-a-lane).
 |---|---|---|
 | `kind` | `originate` (ynf opens the branch and pull request) or `adopt` (someone else's pull request) | both. An adopted pull request is watched until its guard holds, never adopted from a fork or while a draft, and gets ynf's commit pushed on top, never forced; if the author pushes while ynf works, ynf starts again from their new head |
 | `enabled` | `false` switches the lane off: its items are tracked and ignored | yes |
-| `intake` | Where work comes from: see [Intake](#intake) | `github.search` and `{tracker, every}`; GitHub webhooks (`ynf serve --listen`, `ynf handle`) step tracked items at once and sweep for new ones; `jira.search` and topics are read and skipped |
+| `intake` | Where work comes from: see [Intake](#intake) | `github.search` and `tracker`, each with `every` or `cron`; GitHub webhooks (`ynf serve --listen`, `ynf handle`) step tracked items at once and sweep for new ones; `jira.search` and topics are read and skipped |
 | `guards.eligible` | A CEL expression over structured facts; false means ignored | yes |
 | `run.runner` | `command` or `ynh`. Omit it and ynf chooses (ADR-012): `ynh` when the lane has a `ynh` block and ynh is detected on the host, else the lane's `command` block; with neither, the lane is refused with `operator_error` before anything runs. A lane that omits it needs a `ynh` block, a `command` block or both | both. ynh is detected when `ynh version --format json` answers on `PATH` with capabilities 0.9.0 or later, checked once per process, on the host even when the run is in a published image. A lane that names `ynh` never falls back: with no usable ynh where it runs on the host (an image ynf builds, `process`, `inline`) it is refused. The run record says `runner_detected`, the ynh version and the features ynh listed (`runner_features`), and `ynf doctor` shows them; `ynf harness` and `ynf lanes show` say what an unnamed runner resolves to here. On docker, a `ynh` lane runs in an agent image ynf builds from the harness with `ynh image --entrypoint agent` (ynh on PATH; with `--trust` on a ynh that has the trust gate, capabilities 0.11.0 or later, and the image's tag changes with it, so an image baked without the acceptance record is rebuilt once), or `run.image` |
 | `run.executor` | `docker`, `process`, `ecs`, `k8s-job`, `ci-inline` | `docker`; `process` with `--interactive` |
@@ -71,7 +71,7 @@ intake:
   - github.search: 'repo:example-org/payments is:issue is:open label:"ynf:lint"'
     every: 15m
   - tracker: jira        # a tracker of factory.yaml that can search
-    every: 30m
+    cron: 'CRON_TZ=Europe/London 0 9 * * MON-FRI'
 ```
 
 - **`github.search`** is a search of the repository's forge for issues, or for pull requests in an
@@ -88,13 +88,31 @@ intake:
 - **`jira.search`** is accepted and skipped, and `ynf lanes validate` says to use `tracker`
   instead.
 
+An intake that searches takes exactly one of `every` and `cron`; `ynf lanes validate` refuses both,
+or neither.
+
 **`every`** is how often an intake is looked at. ynf records the last successful look for each
 repository, lane and intake; a failed one is not recorded, so the next sweep tries again. A look
 is due once 90% of the interval has passed, and the first one is immediate. `ynf sweep --now`
-looks whatever `every` says, and so does a GitHub webhook about an issue or pull request. A search
+looks whatever `every` or `cron` says, and so does a GitHub webhook about an issue or pull request. A search
 can lag a new label, so after a webhook about one that no item tracks, every sweep looks until one
 has looked two minutes or more after the webhook. Changing a `github.search` query or a
 `tracker` name makes it due at once.
+
+**`cron`** says when to look, as the standard five fields: minute, hour, day of month, month and
+day of week (`0` to `6`, Sunday first, or `SUN` to `SAT`). When the day of month and the day of week
+are both restricted, a day that matches either one counts. It is read in UTC on every machine. A
+`CRON_TZ=<zone>` prefix picks another zone, by its IANA name; ynf carries its own time zone data for a
+machine that has none. A time the clocks skip over, when they go forward, is not run that day.
+Descriptors such as `@daily`, an unknown zone and an expression that no date matches are refused.
+
+A look is due when a scheduled time has passed since the last one, and several missed times make one
+look. The first sweep that sees the intake, or sees its expression changed, does not look: it waits
+for the next scheduled time. `ynf sweep --now` and a webhook do not wait. A changed query or
+`tracker` name is a new intake, so it waits too.
+
+Neither `every` nor `cron` wakes ynf: the look happens at the first sweep after its time, so it is as
+punctual as `ynf sweep` or `ynf serve` is run.
 
 A tracker may be unable to take comments or labels. ynf then skips that write and records it in
 the item's log as not done. Work started from a prompt takes neither. An escalation or quarantine

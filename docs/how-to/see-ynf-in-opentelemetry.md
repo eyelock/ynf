@@ -25,7 +25,13 @@ ynf chooses once, at process start, in this order:
 found none, so one started after ynf is picked up. `OTEL_SDK_DISABLED=true` turns telemetry off.
 
 Every record says `service.name=ynf`, `service.version` (ynf's version) and a
-`service.instance.id`, a fresh ULID for each process. `OTEL_RESOURCE_ATTRIBUTES` adds to them. If
+`service.instance.id`, a fresh ULID for each process. `OTEL_RESOURCE_ATTRIBUTES` adds to them, and
+so does `YNR_RESOURCE_ATTRIBUTES`, which describes the session ynf runs in
+([ynr ADR-006](https://github.com/eyelock/ynr/blob/main/docs/adr/006-sibling-instrumentation-contract.md)):
+`ynh run` sets it, because some vendors do not pass the standard variable on to what they start. The
+two have the same format. For a key both carry, `OTEL_RESOURCE_ATTRIBUTES` wins; a `service.*` key
+in `YNR_RESOURCE_ATTRIBUTES` is ignored, and a pair that cannot be parsed is skipped. ynf passes it
+on unchanged to the runs, containers and tracker servers it starts. If
 `TRACEPARENT` (and `TRACESTATE`) is in the environment, ynf's spans join that trace; otherwise
 each step starts its own. Every process ynf starts, and every HTTP call to ynm, carries the trace
 context on.

@@ -113,7 +113,9 @@ type Intake struct {
 	Tracker      string `yaml:"tracker" json:"tracker,omitempty"`
 	GitHubSearch string `yaml:"github.search" json:"github.search,omitempty"`
 	JiraSearch   string `yaml:"jira.search" json:"jira.search,omitempty"`
-	Every        string `yaml:"every" json:"every,omitempty"`
+	// Every or Cron says when the intake is looked at; an intake that searches has exactly one.
+	Every string `yaml:"every" json:"every,omitempty"`
+	Cron  string `yaml:"cron" json:"cron,omitempty"`
 }
 
 // Interval parses Every.

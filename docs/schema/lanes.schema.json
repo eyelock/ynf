@@ -38,6 +38,11 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]{0,62}$"
     },
+    "cron": {
+      "type": "string",
+      "minLength": 1,
+      "description": "When the intake is looked at, as the five cron fields: minute, hour, day of month, month, day of week. Read in UTC unless a CRON_TZ=<zone> prefix names another zone. Exactly one of every or cron."
+    },
     "duration": {
       "type": "string",
       "pattern": "^[0-9]+(s|m|h|d)$",
@@ -216,9 +221,13 @@
           "type": "object",
           "additionalProperties": false,
           "required": [
-            "tracker",
-            "every"
+            "tracker"
           ],
+          "anyOf": [
+            {"required": ["every"]},
+            {"required": ["cron"]}
+          ],
+          "dependentSchemas": {"cron": {"properties": {"every": false}}},
           "properties": {
             "tracker": {
               "type": "string",
@@ -226,7 +235,11 @@
               "description": "A tracker that can search: one of the configuration repository's, or ghcodescan, the built-in code scanning tracker, which needs no declaring. The query is the tracker's, not the lane's."
             },
             "every": {
-              "$ref": "#/$defs/duration"
+              "$ref": "#/$defs/duration",
+              "description": "How often the intake is looked at. Exactly one of every or cron."
+            },
+            "cron": {
+              "$ref": "#/$defs/cron"
             }
           }
         },
@@ -234,16 +247,24 @@
           "type": "object",
           "additionalProperties": false,
           "required": [
-            "github.search",
-            "every"
+            "github.search"
           ],
+          "anyOf": [
+            {"required": ["every"]},
+            {"required": ["cron"]}
+          ],
+          "dependentSchemas": {"cron": {"properties": {"every": false}}},
           "properties": {
             "github.search": {
               "type": "string",
               "description": "A GitHub search query for issues or pull requests."
             },
             "every": {
-              "$ref": "#/$defs/duration"
+              "$ref": "#/$defs/duration",
+              "description": "How often the intake is looked at. Exactly one of every or cron."
+            },
+            "cron": {
+              "$ref": "#/$defs/cron"
             }
           }
         },
@@ -251,16 +272,24 @@
           "type": "object",
           "additionalProperties": false,
           "required": [
-            "jira.search",
-            "every"
+            "jira.search"
           ],
+          "anyOf": [
+            {"required": ["every"]},
+            {"required": ["cron"]}
+          ],
+          "dependentSchemas": {"cron": {"properties": {"every": false}}},
           "properties": {
             "jira.search": {
               "type": "string",
               "description": "A JQL query."
             },
             "every": {
-              "$ref": "#/$defs/duration"
+              "$ref": "#/$defs/duration",
+              "description": "How often the intake is looked at. Exactly one of every or cron."
+            },
+            "cron": {
+              "$ref": "#/$defs/cron"
             }
           }
         },

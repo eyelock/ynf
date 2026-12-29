@@ -46,8 +46,8 @@ Read it top to bottom:
   itself. No model is involved: reading a ticket is a plain tool call.
 - **`site`:** the tracker's address. Its host, `tracker.ynf-sandbox.invalid`, is part of every
   ticket's item key, as `github.com` is for issues.
-- **`server`:** how to start the server: a command, started with only `PATH`, `HOME` and the
-  variables listed in `env`. A hosted server is given by `url` instead.
+- **`server`:** how to start the server: a command, started with only `PATH`, `HOME`,
+  `YNR_RESOURCE_ATTRIBUTES` when ynf has it, and the variables listed in `env`. A hosted server is given by `url` instead.
 - **`get`, `comment`, `label`:** which tool to call for each, and with what arguments.
 - **`fields`:** CEL expressions that read the `get` tool's result into what ynf needs: a title, a
   body, labels, a status, and the repository the ticket says its code goes to.

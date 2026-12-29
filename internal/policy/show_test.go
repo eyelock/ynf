@@ -238,7 +238,7 @@ func TestProblemsNameTheSetting(t *testing.T) {
 	}
 	s := mustShow(t, "version: 1\nlanes: {x: {kind: originate, intake: [{}], run: {}, when: {converged: open_pr}}}\n", "")
 	got, _ := json.Marshal(s.Problems)
-	for _, want := range []string{`needs one of: \"ynh\"; \"command\"`, `\"github.search\" and \"every\"`} {
+	for _, want := range []string{`needs one of: \"ynh\"; \"command\"`, `\"github.search\" and (\"every\" or \"cron\")`} {
 		if !strings.Contains(string(got), want) {
 			t.Errorf("no %s in %s", want, got)
 		}
