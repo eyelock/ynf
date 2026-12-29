@@ -114,12 +114,12 @@ func TestLifecycle(t *testing.T) {
 		{"CI green is in review", gofmt, item.Item{State: item.Proposed, PR: 7}, facts.Facts{Ticket: open(), PR: pr("success", "success", "skipped")},
 			ev(event.TimerDue, nil), item.InReview, nil, 5 * time.Minute, "CI green"},
 		{"CI red escalates on gofmt", gofmt, item.Item{State: item.Proposed, PR: 7}, facts.Facts{Ticket: open(), PR: pr("failure", "success")},
-			ev(event.TimerDue, nil), item.Escalated, []string{decide.Escalate}, -1, "ci_failed"},
+			ev(event.TimerDue, nil), item.Escalated, []string{decide.Escalate}, 5 * time.Minute, "ci_failed"},
 		{"CI red retries on lint", lint, item.Item{State: item.Proposed, PR: 7}, facts.Facts{Ticket: open(), PR: pr("failure", "success")},
 			ev(event.TimerDue, nil), item.Running, []string{decide.Run}, 2 * time.Hour, "retry 1 of 2"},
 		{"CI red after retries escalates", lint, item.Item{State: item.Proposed, PR: 7, Counters: map[string]int{"retry/ci_failed": 2}},
 			facts.Facts{Ticket: open(), PR: pr("failure")}, ev(event.TimerDue, nil),
-			item.Escalated, []string{decide.Escalate}, -1, "after 2 retries"},
+			item.Escalated, []string{decide.Escalate}, 5 * time.Minute, "after 2 retries"},
 		{"merged is done", gofmt, item.Item{State: item.InReview, PR: 7}, facts.Facts{Ticket: open(), PR: &facts.PR{Number: 7, State: "closed", Merged: true}},
 			ev(event.TimerDue, nil), item.Done, nil, -1, "merged"},
 		{"closed pull request is closed", gofmt, item.Item{State: item.InReview, PR: 7}, facts.Facts{Ticket: open(), PR: &facts.PR{Number: 7, State: "closed"}},
@@ -359,6 +359,61 @@ func TestStopConditions(t *testing.T) {
 		}
 		if c.state == item.Ready && (d.Item.NextDue == nil || d.Item.NextDue.Sub(t0) != poll.Review) {
 			t.Errorf("%s: a held item should be looked at again later", name)
+		}
+	}
+}
+
+// TestAStoppedItemEndsWithItsPullRequest: an escalated or quarantined item is finished by its pull
+// request merging or closing, keeps looking while it is open or not found, and is told to no one
+// again.
+func TestAStoppedItemEndsWithItsPullRequest(t *testing.T) {
+	f := lanes(t)
+	gofmt, off := f.Lanes["gofmt"], f.Lanes["deps"]
+	poll := decide.Poll{CI: 30 * time.Second, Review: 5 * time.Minute}
+	merged := &facts.PR{Number: 7, State: "closed", Merged: true}
+	closed := &facts.PR{Number: 7, State: "closed"}
+	before := t0.Add(-time.Hour)
+
+	for _, state := range []item.State{item.Escalated, item.Quarantined} {
+		it := item.Item{State: state, PR: 7, Reason: "why it stopped"}
+		unmerged := it
+		uncleared := it
+		uncleared.MergedAt = &before
+		cases := []struct {
+			name  string
+			lane  policy.Lane
+			item  item.Item
+			facts facts.Facts
+			state item.State
+			wake  time.Duration // -1: no wake
+		}{
+			{"merged", gofmt, it, facts.Facts{Ticket: open(), PR: merged}, item.Done, -1},
+			{"merged, done when the signal clears", gofmt, it, facts.Facts{Ticket: open(), PR: merged, Done: &facts.Done{}}, item.Merged, 0},
+			{"closed without merging", gofmt, it, facts.Facts{Ticket: open(), PR: closed}, item.Closed, -1},
+			{"open", gofmt, unmerged, facts.Facts{Ticket: open(), PR: pr("failure")}, state, 5 * time.Minute},
+			{"not found", gofmt, unmerged, facts.Facts{Ticket: open()}, state, 5 * time.Minute},
+			{"merged fixes left the signal", gofmt, uncleared, facts.Facts{Ticket: open(), PR: merged}, state, -1},
+			{"no pull request", gofmt, item.Item{State: state, Reason: "why it stopped"}, facts.Facts{Ticket: open()}, state, -1},
+			{"lane switched off", off, unmerged, facts.Facts{Ticket: open(), PR: pr()}, state, 5 * time.Minute},
+		}
+		for _, c := range cases {
+			t.Run(string(state)+"/"+c.name, func(t *testing.T) {
+				d := decide.Decide(decide.Input{Lane: c.lane, Item: c.item, Facts: c.facts, Event: ev(event.TimerDue, nil), Poll: poll})
+				if d.Item.State != c.state || len(d.Actions) != 0 {
+					t.Fatalf("%s %v (%s)", d.Item.State, d.Actions, d.Reason)
+				}
+				if c.state == state && d.Item.Reason != "why it stopped" {
+					t.Errorf("reason %q", d.Item.Reason)
+				}
+				switch {
+				case c.wake < 0:
+					if d.Item.NextDue != nil {
+						t.Errorf("due %v", d.Item.NextDue)
+					}
+				case d.Item.NextDue == nil || !d.Item.NextDue.Equal(t0.Add(c.wake)):
+					t.Errorf("due %v, want in %s", d.Item.NextDue, c.wake)
+				}
+			})
 		}
 	}
 }

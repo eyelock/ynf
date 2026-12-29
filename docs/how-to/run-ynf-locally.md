@@ -68,7 +68,7 @@ review, escalated, quarantined, ignored, done or closed.
 ## Inspect
 
 ```bash
-ynf items ls
+ynf items ls                                 # --all also lists dismissed items
 ynf items log eyelock/ynf-sandbox#6          # every decision, run and action, in order
 ynf --format json items show eyelock/ynf-sandbox#6
 ```
@@ -92,3 +92,14 @@ An escalated or quarantined item says why on its ticket. Once the cause is fixed
 ynf items retry eyelock/ynf-sandbox#6        # back to ready; the next sweep runs it
 ynf items release eyelock/ynf-sandbox#6      # clear a lease left by an instance that died
 ```
+
+If the problem was fixed another way, dismiss the item instead of running it again:
+
+```bash
+ynf items dismiss eyelock/ynf-sandbox#6 --reason "fixed by hand"
+ynf items dismiss eyelock/ynf-sandbox#6 --undo     # back to the state it was dismissed from
+```
+
+An escalated or quarantined item with a pull request finishes by itself once that pull request is
+merged or closed, the next time `ynf sweep`, `ynf serve` or `ynf handle` sees it. See
+[When an item is stopped](../reference/lanes.md#when-an-item-is-stopped).

@@ -41,6 +41,18 @@ The decider stays pure here: the merge time, the tracker's `recheck_after` and t
 `checked_at` are facts recorded with each decision, and starting a round is an action,
 `new_round`.
 
+**A stopped item still watches its pull request.** An `escalated` or `quarantined` item with a pull
+request that has not merged is looked at again every `poll.review`: merged, it goes on as from
+`in_review`; closed without merging, it is `closed`. A person can also dismiss it, which closes it
+with the reason and the state it came from recorded on the item (`dismissed`), so that it can be
+undone. A dismissal is not a new state.
+
+```
+escalated, quarantined ─┬─pull request merged──► done, or merged
+                        ├─pull request closed──► closed
+                        └─dismissed by a person─► closed (dismissed), and back with --undo
+```
+
 **A changes request is acted on once.** A reviewer's request stands after a fix is pushed, so
 the item records when the newest one it acted on was submitted, and only a newer one takes the
 `changes_requested` edge again.

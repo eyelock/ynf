@@ -68,8 +68,9 @@ Usage:
   ynf start --prompt <text> [--label prefix:value]... --repo owner/name [--lane name] [--auto-approve edits|all] [--detach] [override]
         override: [--vendor|-v name] [--model name] [--effort low|medium|high] | [--no-override]
   ynf handle --github-event <file> --github-event-name <name> [--lane name]...    (CI: GITHUB_EVENT_PATH, GITHUB_EVENT_NAME)
-  ynf items ls
+  ynf items ls [--all]                                                   (--all lists dismissed items too)
   ynf items show|log|retry|release <owner/name#number | key>
+  ynf items dismiss <owner/name#number | key> --reason <text> | --undo
   ynf replay <owner/name#number | key> [--policy lanes.yaml]
   ynf pause|resume <lane> --reason <text> [--repo owner/name]
   ynf stats [--lane name]...
