@@ -73,6 +73,7 @@ repository permissions, which is a reading of the code and not a tested list:
 | Issues: read and write | Reading tickets, labels, comments and search; labelling and commenting. |
 | Checks: read | Check runs on a head commit. |
 | Commit statuses: read | Commit statuses on a head commit. |
+| Actions: read | A failed job's steps and log, to [tell a fix run what failed](lanes.md#what-a-run-is-told-about-failed-checks). Without it the run is told the log could not be read. A classic token's `repo` covers this. |
 | Administration: read | Branch protection's required checks. Optional: without it ynf reads the rulesets, and when neither can be read every check gates a pull request (`ynf doctor` says so). |
 
 ## Run folders under the spool root

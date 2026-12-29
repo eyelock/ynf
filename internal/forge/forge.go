@@ -38,6 +38,9 @@ type NewPR struct {
 type Forge interface {
 	Search(ctx context.Context, query string) ([]Hit, error)
 	PullRequest(ctx context.Context, repo string, number int) (*facts.PR, error)
+	// CheckFailures says what each of checks, failed on the commit sha, reported: one result for
+	// each, in order. Everything in it is untrusted text.
+	CheckFailures(ctx context.Context, repo, sha string, checks []facts.Check) ([]CheckFailure, error)
 	// FindPR returns the open pull request whose head is branch, or 0.
 	FindPR(ctx context.Context, repo, branch string) (int, error)
 	OpenPR(ctx context.Context, repo string, pr NewPR) (int, error)

@@ -219,6 +219,14 @@ func (f tracedForge) PullRequest(ctx context.Context, repo string, number int) (
 	return
 }
 
+func (f tracedForge) CheckFailures(ctx context.Context, repo, sha string, checks []facts.Check) (out []forge.CheckFailure, err error) {
+	err = f.call(ctx, "check_failures", func(ctx context.Context) error {
+		out, err = f.Forge.CheckFailures(ctx, repo, sha, checks)
+		return err
+	})
+	return
+}
+
 func (f tracedForge) FindPR(ctx context.Context, repo, branch string) (n int, err error) {
 	err = f.call(ctx, "find_pr", func(ctx context.Context) error { n, err = f.Forge.FindPR(ctx, repo, branch); return err })
 	return

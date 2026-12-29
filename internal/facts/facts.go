@@ -87,10 +87,9 @@ type Check struct {
 	AppID int64  `json:"app_id,omitempty"`
 }
 
-// CIState summarises the checks that gate the pull request: required ones if any are marked,
-// otherwise all of them. It is pending until every gating check has concluded, which includes a
-// required check that has not started.
-func (p PR) CIState() string {
+// gating are the checks that gate the pull request: required ones if any are marked, otherwise all
+// of them.
+func (p PR) gating() []Check {
 	gating := make([]Check, 0, len(p.Checks))
 	for _, c := range p.Checks {
 		if c.Required {
@@ -98,8 +97,31 @@ func (p PR) CIState() string {
 		}
 	}
 	if len(gating) == 0 {
-		gating = p.Checks
+		return p.Checks
 	}
+	return gating
+}
+
+// failed reports a check that has concluded and did not pass.
+func (c Check) failed() bool {
+	return c.Status == "completed" && c.Conclusion != "success" && c.Conclusion != "neutral" && c.Conclusion != "skipped"
+}
+
+// GatingFailed lists the checks that hold the pull request back by failing.
+func (p PR) GatingFailed() []Check {
+	var out []Check
+	for _, c := range p.gating() {
+		if c.failed() {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// CIState summarises the checks that gate the pull request (gating). It is pending until every
+// gating check has concluded, which includes a required check that has not started.
+func (p PR) CIState() string {
+	gating := p.gating()
 	if len(gating) == 0 {
 		return "pending" // nothing has reported yet
 	}
@@ -120,7 +142,7 @@ func (p PR) CIState() string {
 func (p PR) Failed() []string {
 	var out []string
 	for _, c := range p.Checks {
-		if c.Status == "completed" && c.Conclusion != "success" && c.Conclusion != "neutral" && c.Conclusion != "skipped" {
+		if c.failed() {
 			out = append(out, c.Name)
 		}
 	}

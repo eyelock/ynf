@@ -396,11 +396,14 @@ func (g *GitHub) warnUnknown(repo, branch, detail string) {
 	if _, dup := g.warned.LoadOrStore(repo, true); dup {
 		return
 	}
-	log := g.Log
-	if log == nil {
-		log = slog.Default()
+	g.logger().Warn("required checks unreadable; gating on every check", "repo", repo, "branch", branch, "detail", detail)
+}
+
+func (g *GitHub) logger() *slog.Logger {
+	if g.Log != nil {
+		return g.Log
 	}
-	log.Warn("required checks unreadable; gating on every check", "repo", repo, "branch", branch, "detail", detail)
+	return slog.Default()
 }
 
 // FindPR implements Forge.
