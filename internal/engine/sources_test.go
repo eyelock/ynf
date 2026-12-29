@@ -134,6 +134,13 @@ func TestASecretAlertTellsAPersonOnceAndClosesWhenResolved(t *testing.T) {
 	a.secrets[0].Open = false
 	h.pass(t, 25*time.Hour)
 	h.at(t, secretKey, item.Closed)
+	// Reopened: a new round, and a person is told again.
+	a.secrets[0].Open = true
+	h.pass(t, 25*time.Hour)
+	h.at(t, secretKey+"/round-2", item.Escalated)
+	if len(issues.issues) != 2 || len(h.f.opened) != 0 {
+		t.Fatalf("told %d times, %d pull requests", len(issues.issues), len(h.f.opened))
+	}
 }
 
 // TestASecretTrackerIsRefusedOnALaneThatRuns, on the sweep and on validation.
