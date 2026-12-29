@@ -133,8 +133,9 @@ A search that finds a job which already has an item looks at its latest round:
 Where a ticket takes no comments, an escalation or quarantine goes to the pull request, as a
 comment, once there is one. Before that, ynf opens one issue per item in the repository the
 factory names in [`escalations`](configuration.md#the-configuration-repository), holding only the
-item, the lane and a link to the ticket. Nothing of the signal or the reason is written there.
-Make that repository private. With no `escalations`, the escalation is recorded as not told;
+item, the lane and a link to the ticket. The reason is not written there. For a code scanning
+job the item and the link name the repository and the rule; no alert's file, line or message is
+written. Make that repository private. With no `escalations`, the escalation is recorded as not told;
 `ynf lanes validate --repo` and `ynf doctor` warn of it.
 
 **Defaults.** `defaults.ynh` gives `vendor`, `model` and `effort` to every lane on the ynh runner: one

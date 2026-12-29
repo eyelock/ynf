@@ -54,7 +54,8 @@ where a merge leaves the item waiting until the ticket is closed or gone, and a 
 after `recheck_after` (and a later check, where `checked_at` is reported) starts a new round
 (ADR-002, ADR-006). A source that takes no comments is told of an escalation on the pull request,
 or, before there is one, by one issue per item in the factory's `escalations` repository, holding
-the item, the lane and a link and nothing of the signal.
+the item, the lane and a link. A code scanning job's item and link name the repository and the
+rule; no alert's file, line or message is written.
 
 **Providers:**
 

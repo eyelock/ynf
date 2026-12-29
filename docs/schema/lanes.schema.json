@@ -223,7 +223,7 @@
             "tracker": {
               "type": "string",
               "minLength": 1,
-              "description": "A tracker of the configuration repository that can search. The query is the tracker's, not the lane's."
+              "description": "A tracker that can search: one of the configuration repository's, or ghcodescan, the built-in code scanning tracker, which needs no declaring. The query is the tracker's, not the lane's."
             },
             "every": {
               "$ref": "#/$defs/duration"
