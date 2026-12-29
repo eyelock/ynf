@@ -341,6 +341,14 @@ func (s *step) decideAndAct(ev event.Event) (*event.Event, error) {
 	}
 	d.Item.Trace = itemTrace(it.Trace, s.span) // after the record, which replay compares
 	d.Item.Reason = latestReason(it, d)        // likewise: the record is the decider's own output
+	if f.Ticket != nil && slices.ContainsFunc(d.Actions, func(a decide.Action) bool { return a.Kind == decide.Run }) {
+		// The run is given every signal the ticket holds now, those that joined since included.
+		for _, id := range f.Ticket.Signals {
+			if !slices.Contains(d.Item.Signals, id) {
+				d.Item.Signals = append(slices.Clip(d.Item.Signals), id)
+			}
+		}
+	}
 	if err := s.h.Save(ctx, d.Item); err != nil {
 		endDecide(telemetry.OutcomeFailed)
 		return nil, err

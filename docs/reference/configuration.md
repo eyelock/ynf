@@ -204,6 +204,16 @@ always read at its root, from its default branch. The factory folder holds:
   With `cleared`, `recheck_after` (a duration, default `24h`) is how long after a merge the ticket
   may stay open before a new round, and `fields.checked_at`, an RFC 3339 time or null, says when
   the signal was last checked, so a new round also waits for a check later than the merge.
+  A tracker with `provider: github` and `source: code-scanning` takes the code scanning alerts of
+  each enrolled repository, through that repository's forge and ynf's token for it, and has none
+  of the settings above but `recheck_after`: `min_severity` (`low`, `medium`, `high`, the default,
+  or `critical`) is the lowest security severity level taken, and an alert with none is left out;
+  `group_by` is `rule` (the default: one job holds every open alert of a tool's rule) or `alert`.
+  It takes no comments or labels and is always done when the alerts clear: a job is open while any
+  alert in it is open, a new round also waits for an analysis of the default branch later than the
+  merge, and alerts that cannot be read (403 or 404) are an error. The name `ghcodescan` works
+  with the defaults when undeclared: see [Fix code scanning
+  alerts](../how-to/fix-code-scanning-alerts.md).
   These are declared only here: they carry credentials and decide which repositories ynf
   touches, so a target repository can never declare or change them.
 - `lanes.yaml`, optional: lanes and defaults for every enrolled repository. A target repository's

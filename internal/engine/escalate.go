@@ -109,10 +109,9 @@ func (e *Engine) EscalationNotes(ctx context.Context, f *policy.File) ([]policy.
 	var out []policy.Problem
 	for _, lane := range f.Names() {
 		for _, in := range f.Lanes[lane].Intake {
-			e.mu.Lock()
-			n, ok := e.named[in.Tracker]
-			e.mu.Unlock()
-			if !ok || tracker.TakesOf(n.tr).Comments {
+			n, ok := e.namedFor(in.Tracker)
+			// Code scanning alerts take no comments; another tracker says.
+			if !ok || n.scan == nil && tracker.TakesOf(n.tr).Comments {
 				continue
 			}
 			out = append(out, policy.Problem{

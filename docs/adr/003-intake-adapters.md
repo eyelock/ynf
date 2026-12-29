@@ -61,6 +61,7 @@ the item, the lane and a link and nothing of the signal.
 | Provider | Port | Covers |
 |---|---|---|
 | `github` | tracker and forge | github.com and GitHub Enterprise Server, by base URL; one client serves both ports |
+| `github`, `source: code-scanning` | tracker | code scanning alerts of a repository on any GitHub forge, one job per rule; built in as `ghcodescan`; takes no `comment` or `label`; done only when the alerts clear |
 | `mcp` | tracker | any tracker with an MCP server: JIRA Cloud and Data Center, Linear and others |
 | `adhoc` | tracker | work started from a prompt: `get` returns the stored prompt; it takes no `comment` or `label` |
 
@@ -160,3 +161,4 @@ snapshot and the next step sees fresh facts.
 - 2026-10-03: drafted.
 - 2026-12-28: tracker intakes, the optional `search(repo)` and writes a tracker cannot take (ynf #326).
 - 2026-12-28: `done: cleared`, rounds and escalation issues (ynf #328).
+- 2026-12-28: code scanning alerts as a tracker (ynf #329).

@@ -41,12 +41,45 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "provider",
-          "site",
-          "server",
-          "get",
-          "fields"
+          "provider"
         ],
+        "if": {
+          "properties": {
+            "provider": {
+              "const": "github"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "source"
+          ],
+          "properties": {
+            "site": false,
+            "server": false,
+            "get": false,
+            "comment": false,
+            "label": false,
+            "done": false,
+            "search": false,
+            "hits": false,
+            "fields": false,
+            "closed_when": false
+          }
+        },
+        "else": {
+          "required": [
+            "site",
+            "server",
+            "get",
+            "fields"
+          ],
+          "properties": {
+            "source": false,
+            "min_severity": false,
+            "group_by": false
+          }
+        },
         "dependentRequired": {
           "search": [
             "hits"
@@ -57,8 +90,31 @@
         },
         "properties": {
           "provider": {
-            "const": "mcp",
-            "description": "mcp: a tracker with an MCP server, called directly, with no model."
+            "enum": [
+              "mcp",
+              "github"
+            ],
+            "description": "mcp: a tracker with an MCP server, called directly, with no model. github: a source of work on a repository's own forge, read with ynf's token for it."
+          },
+          "source": {
+            "const": "code-scanning",
+            "description": "With provider: github, what is read: code-scanning alerts."
+          },
+          "min_severity": {
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ],
+            "description": "With source: code-scanning, the lowest security severity level taken; default high. An alert with no security severity level is left out."
+          },
+          "group_by": {
+            "enum": [
+              "rule",
+              "alert"
+            ],
+            "description": "With source: code-scanning, what one job holds: every alert of a rule (the default), or one alert."
           },
           "site": {
             "type": "string",
@@ -118,7 +174,7 @@
           "recheck_after": {
             "type": "string",
             "pattern": "^([0-9]+d|([0-9]+(\\.[0-9]+)?(ms|s|m|h))+)$",
-            "description": "With done: cleared, how long after a merge the ticket may stay open before a new round; default 24h."
+            "description": "With done: cleared, or source: code-scanning, how long after a merge the ticket may stay open before a new round; default 24h."
           },
           "search": {
             "$ref": "#/$defs/call",
