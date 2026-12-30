@@ -15,6 +15,7 @@ import (
 	"github.com/eyelock/ynf/internal/item"
 	"github.com/eyelock/ynf/internal/lease"
 	"github.com/eyelock/ynf/internal/policy"
+	"github.com/eyelock/ynf/internal/store"
 	"github.com/eyelock/ynf/internal/tracker"
 
 	"github.com/eyelock/ynf/internal/facts"
@@ -29,6 +30,7 @@ type searchTracker struct {
 	err    error
 	closed int
 	reads  int
+	during func() // run once, while the next search is in flight
 }
 
 func (s *searchTracker) Get(ctx context.Context, key string) (facts.Ticket, tracker.Text, error) {
@@ -40,6 +42,10 @@ func (s *searchTracker) Searching() tracker.Search { return s.how }
 
 func (s *searchTracker) Search(_ context.Context, repo string) ([]tracker.Job, error) {
 	s.looks = append(s.looks, repo)
+	if during := s.during; during != nil {
+		s.during = nil
+		during()
+	}
 	var out []tracker.Job
 	for _, k := range s.jobs {
 		out = append(out, tracker.Job{Key: k})
@@ -320,6 +326,86 @@ func TestAWebhookSearchDoesNotYetShowIsLookedForAgain(t *testing.T) {
 	s.err = nil
 	sweep(time.Minute, 7)
 	sweep(time.Minute, 7)
+}
+
+// beatenStore runs beat once, just before the first write of an intake's look record.
+type beatenStore struct {
+	store.Store
+	beat func()
+}
+
+func (s *beatenStore) Put(ctx context.Context, key string, doc []byte, v string) (string, error) {
+	if beat := s.beat; beat != nil && strings.HasPrefix(key, "look/") {
+		s.beat = nil
+		beat()
+	}
+	return s.Store.Put(ctx, key, doc, v)
+}
+
+// TestAWebhooksSettleTimeSurvivesAnotherLook: a scheduled look that records while a webhook's
+// look is under way does not lose the webhook's settle time, so a later sweep still looks.
+func TestAWebhooksSettleTimeSurvivesAnotherLook(t *testing.T) {
+	const (
+		every = "{tracker: alerts, every: 10m}"
+		cron  = "{tracker: alerts, cron: '0 14 * * *'}"
+	)
+	for name, c := range map[string]struct {
+		intake string
+		seen   bool // a sweep has looked before the webhook
+		fails  bool // the webhook's own search fails
+		early  bool // the other look records before the webhook's look searches
+	}{
+		"during the search":                  {intake: every, seen: true},
+		"during a failed search":             {intake: every, seen: true, fails: true},
+		"during a failed first search":       {intake: every, fails: true},
+		"during the first search":            {intake: every},
+		"as a cron expression is first seen": {intake: cron, early: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			s := alerts()
+			h := withTracker(t, "[o/r]", s)
+			h.f.lanes = strings.Replace(trackerLanes, every, c.intake, 1)
+			sweep := func() {
+				t.Helper()
+				h.e.ResetPolicies()
+				if err := h.e.Sweep(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.seen {
+				sweep()
+				h.advance(10 * time.Minute)
+			}
+			other := func() {
+				sweep()
+				if c.fails {
+					s.err = errors.New("down")
+				}
+			}
+			if c.early {
+				h.e.Store = &beatenStore{Store: h.e.Store, beat: sweep}
+			} else {
+				s.during = other
+			}
+			_, err := h.e.HandleGitHubEvent(ctx, "issues", []byte(`{"repository":{"full_name":"o/r"},"issue":{"number":3}}`))
+			if (err != nil) != c.fails {
+				t.Fatal(err)
+			}
+			s.err = nil
+			for _, step := range []struct {
+				after time.Duration
+				looks int
+			}{{time.Minute, 1}, {time.Minute, 1}, {time.Minute, 0}} {
+				before := len(s.looks)
+				h.advance(step.after)
+				sweep()
+				if got := len(s.looks) - before; got != step.looks {
+					t.Fatalf("%d looks, want %d", got, step.looks)
+				}
+			}
+		})
+	}
 }
 
 // TestACronIntakeIsLookedAtWhenItsTimePasses: the first sweep waits for the next scheduled time,
