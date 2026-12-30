@@ -44,8 +44,9 @@ Open it and find the `gofmt` lane:
 
 Read it top to bottom:
 
-- **`kind: originate`:** the lane starts new work from a ticket. The other kind, `adopt`, takes
-  over a pull request someone else opened, like `fix-ci` does.
+- **`kind: originate`:** the lane starts new work from a ticket. An `adopt` lane takes over a
+  pull request someone else opened, like `fix-ci` does, and a `notify` lane runs nothing and only
+  [tells a person](../../reference/lanes.md#notify-lanes).
 - **`intake`:** where tickets come from. This is a GitHub search, run every five minutes when ynf
   is running unattended: open issues labelled `ynf:fmt`.
 - **`run`:** how the work is done. A `command` runner runs `gofmt -w` in a `golang:1.26-alpine`
