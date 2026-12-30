@@ -151,8 +151,20 @@ func (d *decider) decide() {
 
 // notify is a notify lane: each new job tells a person once, and then waits for its ticket to
 // close, which the check above does. A person who could not be told is tried again.
+//
+// An item made before its lane became notify may hold a pull request or wait for a merged fix to
+// clear. It still reaches its end: nothing is run or pushed for it.
 func (d *decider) notify() {
 	it, lane, ev := &d.it, d.in.Lane, d.in.Event
+	switch {
+	case it.State.Final():
+	case it.State == item.Merged:
+		d.merged()
+		return
+	case it.PR > 0:
+		d.watchHeld()
+		return
+	}
 	switch it.State {
 	case "", item.Intake:
 		ok, err := policy.Guard(lane.Guards.Eligible, d.in.Facts.CEL(), d.itemCEL())
@@ -177,12 +189,31 @@ func (d *decider) notify() {
 			d.reason = "could not tell a person: " + ev.Str("reason")
 			d.wake(d.in.Poll.Review)
 		}
+	case item.Running:
+		d.to(item.Ready, "lane %s now only tells a person", lane.Name)
+		d.tell()
 	case item.Escalated, item.Quarantined:
 		d.reason = "a person has been told; waiting for it to be resolved"
 		d.wake(d.in.Poll.Review)
 	default:
 		d.reason = fmt.Sprintf("%s: nothing to do without a human (%s)", it.State, ev.Type)
 		it.NextDue = nil
+	}
+}
+
+// watchHeld is a notify lane's item with a pull request: only its merge or closing is acted on.
+func (d *decider) watchHeld() {
+	it, pr := &d.it, d.in.Facts.PR
+	switch {
+	case it.State.Stopped():
+		d.stopped()
+	case pr == nil:
+		d.escalate("pull request #%d is gone", it.PR)
+	case pr.Merged || pr.State == "closed":
+		d.ended(pr)
+	default:
+		d.reason = fmt.Sprintf("#%d: lane %s only tells a person; waiting for it to merge or close", pr.Number, d.in.Lane.Name)
+		d.wake(d.in.Poll.Review)
 	}
 }
 

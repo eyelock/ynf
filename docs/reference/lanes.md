@@ -55,6 +55,11 @@ takes comments and otherwise as [Telling a person](#telling-a-person) says. The 
 again every [`poll.review`](configuration.md). `ynf start` does not take work for a notify lane.
 The `ghsecrets` tracker is refused on any other kind.
 
+An item made before its lane was changed to `notify` still reaches its end, and nothing more is run
+or pushed for it. One with a pull request is checked every `poll.review` until that merges or closes,
+then ends as it would have; a merged one whose signal has still to clear waits for it, and a new
+round tells a person. One left `running` with no pull request is told to a person instead.
+
 ## Vendors, models and effort
 
 ```yaml

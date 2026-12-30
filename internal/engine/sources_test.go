@@ -229,3 +229,33 @@ func TestStartRefusesASecret(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestAProposalIsStillFinishedAfterItsLaneBecomesNotify: the merge is noticed by a sweep, and
+// nothing more is run.
+func TestAProposalIsStillFinishedAfterItsLaneBecomesNotify(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.f.labels[1] = []string{"ynf:fmt", "pkg:internal/format"}
+	if err := h.e.Sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	h.f.lanes = "version: 1\nlanes:\n  fmt:\n    kind: notify\n    intake: [{github.search: \"label:ynf:fmt\", every: 5m}]\n"
+	h.advance(time.Minute)
+	h.e.ResetPolicies() // reads the lanes again
+	if _, err := h.e.RunDue(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if it := h.item(t, 1); it.State != item.Proposed || it.NextDue == nil {
+		t.Fatalf("open: %s, due %v (%s)", it.State, it.NextDue, it.Reason)
+	}
+	h.f.mu.Lock()
+	h.f.prs[101].Merged, h.f.prs[101].State = true, "closed"
+	h.f.mu.Unlock()
+	h.advance(5 * time.Minute)
+	if _, err := h.e.RunDue(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if it := h.item(t, 1); it.State != item.Done || len(h.f.opened) != 1 {
+		t.Fatalf("merged: %s, %d pull requests (%s)", it.State, len(h.f.opened), it.Reason)
+	}
+}
