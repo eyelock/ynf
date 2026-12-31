@@ -55,7 +55,7 @@ lanes:
     run:
       runner: command
       command:
-        argv: [sh, -c, 'while [ ! -f "$SLOW_GATE" ]; do sleep 0.02; done; gofmt -w ./internal/format']
+        argv: [sh, -c, ': > "$SLOW_GATE.started"; while [ ! -f "$SLOW_GATE" ]; do sleep 0.02; done; gofmt -w ./internal/format']
     when: {converged: open_pr}
   noop:
     kind: originate
@@ -1796,19 +1796,21 @@ func startSlow(t *testing.T, h *harness) (gate string, done chan error) {
 	h.f.labels[1] = []string{"ynf:slow"}
 	done = make(chan error, 1)
 	go func() { done <- h.e.Sweep(context.Background()) }()
-	// Running is saved a moment before the timer moves to the lease's expiry, so wait for both:
-	// otherwise another instance's sweep can land in between and find the old timer due.
-	key := "item/github.com/o/r/issues/1"
+	// Wait for the run itself to start. The step writes the item's timer before it runs anything, so
+	// from here only the heartbeat writes it: waiting on the state and the timer instead could be
+	// satisfied by a heartbeat while the step's own, older, write was still to land.
 	for i := 0; ; i++ {
-		doc, _, err := h.e.Store.Get(context.Background(), key)
-		due, _ := h.e.Store.Due(context.Background(), h.e.Now(), 10)
-		if err == nil && strings.Contains(string(doc), `"state":"running"`) && !slices.Contains(due, key) {
+		if _, err := os.Stat(gate + ".started"); err == nil {
 			return gate, done
 		}
-		if i > 500 {
+		select {
+		case err := <-done:
+			t.Fatalf("the slow step ended before its run started: %v", err)
+		case <-time.After(10 * time.Millisecond):
+		}
+		if i > 3000 {
 			t.Fatal("the slow run never started")
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
 }
 
@@ -1835,15 +1837,18 @@ func TestALiveHoldersHeartbeatKeepsItsItem(t *testing.T) {
 	key := "item/github.com/o/r/issues/1"
 	for range 5 {
 		h.advance(30 * time.Second) // 2.5 lease TTLs in all
-		// Wait for the heartbeat to renew at the new time, rather than sleeping and hoping: on a
-		// busy machine a fixed sleep can end before it has.
+		// Wait for the heartbeat to renew at the new time, rather than sleeping and hoping. A renewal
+		// made now moves the timer just past a whole TTL from now; an earlier one leaves it short.
 		for i := 0; ; i++ {
-			due, _ := h.e.Store.Due(context.Background(), h.e.Now(), 10)
+			due, err := h.e.Store.Due(context.Background(), h.e.Now().Add(h.e.LeaseTTL), 10)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if !slices.Contains(due, key) {
 				break
 			}
-			if i > 500 {
-				t.Fatal("the heartbeat never moved the item's timer past now")
+			if i > 3000 {
+				t.Fatal("the heartbeat never moved the item's timer on with the lease")
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
