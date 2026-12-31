@@ -17,6 +17,13 @@ func (f *File) intakeProblems() (problems []Problem, errs []error) {
 					problems = append(problems, Problem{CodeBadFormat, Pointer("lanes", name, "intake", strconv.Itoa(i), "cron"), err.Error()})
 				}
 			}
+			// The built-in name is known here; a declared secret scanning tracker is refused where the
+			// factory is read.
+			if l.Kind != KindNotify && in.Tracker == "ghsecrets" {
+				err := fmt.Errorf("lane %s: tracker ghsecrets: secret scanning alerts are only for a lane of kind %s", name, KindNotify)
+				errs = append(errs, err)
+				problems = append(problems, Problem{CodeNotAllowed, Pointer("lanes", name, "intake", strconv.Itoa(i), "tracker"), err.Error()})
+			}
 			if l.Kind == "adopt" && in.Tracker != "" {
 				err := fmt.Errorf("lane %s: a tracker intake finds tickets, and an adopt lane takes pull requests: use github.search", name)
 				errs = append(errs, err)

@@ -104,6 +104,10 @@ func (e *Engine) Start(ctx context.Context, req StartRequest) (item.Item, error)
 		return item.Item{}, refuse("%s/%s cannot be reached: %v", host, name, err)
 	}
 
+	if isSecretJob(ref.Key) {
+		return item.Item{}, refuse("%s is a leaked secret: a person revokes it, and only a %s lane takes it", ref, policy.KindNotify)
+	}
+
 	lane, err := e.startLane(ctx, repo, req.Lane)
 	if err != nil {
 		return item.Item{}, err
@@ -211,7 +215,7 @@ func (e *Engine) startLane(ctx context.Context, repo, name string) (policy.Lane,
 	}
 	var originate []string
 	for _, n := range rp.File.Names() {
-		if l := rp.File.Lanes[n]; l.Kind != "adopt" && l.On() && e.wantLane(n) {
+		if l := rp.File.Lanes[n]; l.Kind != "adopt" && l.Kind != policy.KindNotify && l.On() && e.wantLane(n) {
 			originate = append(originate, n)
 		}
 	}
@@ -223,6 +227,9 @@ func (e *Engine) startLane(ctx context.Context, repo, name string) (policy.Lane,
 		}
 		if l.Kind == "adopt" {
 			return policy.Lane{}, refuse("lane %s adopts pull requests; start takes on tickets", name)
+		}
+		if l.Kind == policy.KindNotify {
+			return policy.Lane{}, refuse("lane %s only tells a person; start takes on work to run", name)
 		}
 		if !l.On() {
 			return policy.Lane{}, refuse("lane %s is switched off", name)

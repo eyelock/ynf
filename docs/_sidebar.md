@@ -24,6 +24,8 @@
   * [Run ynf locally](/how-to/run-ynf-locally.md)
   * [Connect a tracker](/how-to/connect-a-tracker.md)
   * [Fix code scanning alerts](/how-to/fix-code-scanning-alerts.md)
+  * [Fix Dependabot alerts](/how-to/fix-dependency-alerts.md)
+  * [Be told of leaked secrets](/how-to/be-told-of-leaked-secrets.md)
   * [Run the factory image](/how-to/run-the-factory-image.md)
   * [Test against the sandbox](/how-to/test-against-the-sandbox.md)
   * [Measure a lane with shadow mode](/how-to/measure-a-lane-with-shadow-mode.md)

@@ -46,7 +46,7 @@ func (s State) Final() bool { return s == Done || s == Closed || s == Ignored }
 // and its code, where the change goes: a forge host, a repository, and its branch and pull request.
 type Item struct {
 	Key    string      `json:"key"`
-	Kind   string      `json:"kind"` // originate or adopt
+	Kind   string      `json:"kind"` // originate, adopt or notify
 	Lane   string      `json:"lane"`
 	Ticket tracker.Ref `json:"ticket"`
 	// Tracker is the configured name of the tracker whose search found the item, when one did. It

@@ -83,7 +83,7 @@ func (e *Engine) Connections(ctx context.Context) ([]Connection, error) {
 	for _, c := range slices.Clone(out) {
 		out = append(out, Connection{Kind: "tracker", Name: c.Name, Provider: "github", Host: c.Host, OK: c.OK, Detail: "its forge's issues"})
 	}
-	// Code scanning is checked on the repositories whose lanes use it, else on all of them.
+	// A github source is checked on the repositories whose lanes use it, else on all of them.
 	uses := map[string][]string{}
 	for _, r := range enrolled {
 		rp, err := e.Policy(ctx, r)
@@ -92,7 +92,7 @@ func (e *Engine) Connections(ctx context.Context) ([]Connection, error) {
 		}
 		for _, lane := range rp.File.Names() {
 			for _, in := range rp.File.Lanes[lane].Intake {
-				if n, ok := e.namedFor(in.Tracker); ok && n.scan != nil && !slices.Contains(uses[in.Tracker], r) {
+				if n, ok := e.namedFor(in.Tracker); ok && n.gh != nil && !slices.Contains(uses[in.Tracker], r) {
 					uses[in.Tracker] = append(uses[in.Tracker], r)
 				}
 			}
@@ -100,7 +100,7 @@ func (e *Engine) Connections(ctx context.Context) ([]Connection, error) {
 	}
 	scans := slices.Collect(maps.Keys(uses))
 	for name, n := range named {
-		if n.scan != nil && uses[name] == nil {
+		if n.gh != nil && uses[name] == nil {
 			scans = append(scans, name)
 		}
 	}
@@ -115,7 +115,7 @@ func (e *Engine) Connections(ctx context.Context) ([]Connection, error) {
 		for _, r := range repos {
 			host, _ := e.splitRepo(r)
 			c.Host = host
-			s, err := e.scanner(name, host)
+			s, err := e.sourced(name, host)
 			if err == nil {
 				err = s.Check(ctx, r)
 			}
@@ -123,14 +123,15 @@ func (e *Engine) Connections(ctx context.Context) ([]Connection, error) {
 				failed = append(failed, err.Error())
 			}
 		}
-		c.Detail = "reads code scanning alerts of " + strings.Join(repos, ", ")
+		n, _ := e.namedFor(name)
+		c.Detail = "reads " + n.gh.what + " of " + strings.Join(repos, ", ")
 		if failed != nil {
 			c.OK, c.Detail = false, strings.Join(failed, "; ")
 		}
 		out = append(out, c)
 	}
 	for _, name := range slices.Sorted(maps.Keys(named)) {
-		if named[name].scan != nil {
+		if named[name].gh != nil {
 			continue
 		}
 		host := named[name].host
@@ -202,13 +203,19 @@ func (e *Engine) LaneRuns(ctx context.Context, repo string) ([]LaneRun, error) {
 		if lr.Kind == "" {
 			lr.Kind = "originate"
 		}
-		if l.Run.Runner == "" {
+		if l.Run.Runner == "" && l.Kind != policy.KindNotify {
 			res, err := runner.Resolve(l, e.HostYnh(ctx))
 			if err != nil {
 				lr.Problem = err.Error()
 			} else {
 				lr.Runner, lr.Detected, lr.Resolves = res.Runner.Name(), true, res.Note
 			}
+		}
+		if l.Kind == policy.KindNotify {
+			lr.Runner, lr.Executor, lr.Image, lr.Detected, lr.Resolves, lr.Problem = "", "", "", false, "", ""
+			lr.Where = "no run: it tells a person"
+			out = append(out, lr)
+			continue
 		}
 		ex, err := e.Executor(l.Run.Executor)
 		if err != nil {

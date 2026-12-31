@@ -145,10 +145,18 @@
       "additionalProperties": false,
       "required": [
         "kind",
-        "intake",
-        "run",
-        "when"
+        "intake"
       ],
+      "if": {
+        "required": ["kind"],
+        "properties": {"kind": {"const": "notify"}}
+      },
+      "then": {
+        "properties": {"run": false, "when": false, "pr": false}
+      },
+      "else": {
+        "required": ["run", "when"]
+      },
       "properties": {
         "id": {
           "type": "string",
@@ -158,9 +166,10 @@
         "kind": {
           "enum": [
             "originate",
-            "adopt"
+            "adopt",
+            "notify"
           ],
-          "description": "originate: ynf creates the branch and pull request. adopt: ynf works on a pull request someone else opened (ADR-002)."
+          "description": "originate: ynf creates the branch and pull request. adopt: ynf works on a pull request someone else opened (ADR-002). notify: nothing runs; each new job tells a person once, and its item closes when its ticket does. A notify lane has no run, when or pr."
         },
         "enabled": {
           "type": "boolean",
@@ -232,7 +241,7 @@
             "tracker": {
               "type": "string",
               "minLength": 1,
-              "description": "A tracker that can search: one of the configuration repository's, or ghcodescan, the built-in code scanning tracker, which needs no declaring. The query is the tracker's, not the lane's."
+              "description": "A tracker that can search: one of the configuration repository's, or a built-in one, which needs no declaring: ghcodescan (code scanning alerts), ghdeps (Dependabot alerts) or ghsecrets (secret scanning alerts, for notify lanes only). The query is the tracker's, not the lane's."
             },
             "every": {
               "$ref": "#/$defs/duration",

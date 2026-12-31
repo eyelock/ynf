@@ -90,7 +90,7 @@ func (a *app) doctor(ctx context.Context) error {
 				}
 				lanesRead = true
 				for _, l := range rp.File.Lanes {
-					if ex, err := a.eng.Executor(l.Run.Executor); l.On() && (err != nil || ex.Name() == "docker") {
+					if ex, err := a.eng.Executor(l.Run.Executor); l.On() && l.Kind != policy.KindNotify && (err != nil || ex.Name() == "docker") {
 						needDocker = true
 					}
 				}

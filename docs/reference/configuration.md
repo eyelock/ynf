@@ -256,6 +256,17 @@ always read at its root, from its default branch. The factory folder holds:
   merge, and alerts that cannot be read (403 or 404) are an error. The name `ghcodescan` works
   with the defaults when undeclared: see [Fix code scanning
   alerts](../how-to/fix-code-scanning-alerts.md).
+  A tracker with `provider: github` and `source: dependabot` takes the open Dependabot alerts that
+  have a patched version, one job per package, and has `recheck_after` alone. `source:
+  secret-scanning` takes the open secret scanning alerts, one job each, has no settings and is only
+  for a [`notify` lane](lanes.md#a-lane); ynf always asks GitHub to hide the secret. Neither takes
+  comments or labels, both are done when the alerts close, and alerts that cannot be read are an
+  error. The names `ghdeps` and `ghsecrets` work with the defaults when undeclared: see [Fix
+  Dependabot alerts](../how-to/fix-dependency-alerts.md) and [Be told of leaked
+  secrets](../how-to/be-told-of-leaked-secrets.md). `source: issues` takes a repository's open
+  issues matching `query`, which it must be given, and takes comments and labels as the forge's
+  issues do: see [Connect a
+  tracker](../how-to/connect-a-tracker.md#github-issues-matching-a-query).
   These are declared only here: they carry credentials and decide which repositories ynf
   touches, so a target repository can never declare or change them.
 - `lanes.yaml`, optional: lanes and defaults for every enrolled repository. A target repository's

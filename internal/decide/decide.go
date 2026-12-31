@@ -17,6 +17,7 @@ import (
 
 // Action kinds the engine carries out. Each is idempotent per step (ADR-005).
 const (
+	Tell       = "tell"        // tell a person, on a notify lane
 	Run        = "run"         // start the lane's runner on a fresh worktree
 	OpenPR     = "open_pr"     // diff gate, commit with trailers, push, open or update the pull request
 	PushCommit = "push_commit" // adopted items: diff gate, commit, push to the pull request's branch, never forced
@@ -88,6 +89,11 @@ func (d *decider) decide() {
 		return
 	}
 
+	if lane.Kind == policy.KindNotify {
+		d.notify()
+		return
+	}
+
 	switch it.State {
 	case "", item.Intake:
 		if it.Kind == "adopt" {
@@ -141,6 +147,79 @@ func (d *decider) decide() {
 		d.reason = fmt.Sprintf("%s: nothing to do without a human (%s)", it.State, ev.Type)
 		it.NextDue = nil
 	}
+}
+
+// notify is a notify lane: each new job tells a person once, and then waits for its ticket to
+// close, which the check above does. A person who could not be told is tried again.
+//
+// An item made before its lane became notify may hold a pull request or wait for a merged fix to
+// clear. It still reaches its end: nothing is run or pushed for it.
+func (d *decider) notify() {
+	it, lane, ev := &d.it, d.in.Lane, d.in.Event
+	switch {
+	case it.State.Final():
+	case it.State == item.Merged:
+		d.merged()
+		return
+	case it.PR > 0:
+		d.watchHeld()
+		return
+	}
+	switch it.State {
+	case "", item.Intake:
+		ok, err := policy.Guard(lane.Guards.Eligible, d.in.Facts.CEL(), d.itemCEL())
+		switch {
+		case err != nil:
+			d.escalate("eligibility guard failed: %v", err)
+			d.wake(d.in.Poll.Review)
+		case !ok:
+			d.to(item.Ignored, "not eligible for lane %s", lane.Name)
+		default:
+			d.to(item.Ready, "eligible for lane %s", lane.Name)
+			d.tell()
+		}
+	case item.Ready:
+		switch {
+		case ev.Type != event.ActionDone || ev.Str("action") != Tell:
+			d.tell()
+		case ev.Bool("ok"):
+			d.to(item.Escalated, "a person has been told; waiting for it to be resolved")
+			d.wake(d.in.Poll.Review)
+		default:
+			d.reason = "could not tell a person: " + ev.Str("reason")
+			d.wake(d.in.Poll.Review)
+		}
+	case item.Running:
+		d.to(item.Ready, "lane %s now only tells a person", lane.Name)
+		d.tell()
+	case item.Escalated, item.Quarantined:
+		d.reason = "a person has been told; waiting for it to be resolved"
+		d.wake(d.in.Poll.Review)
+	default:
+		d.reason = fmt.Sprintf("%s: nothing to do without a human (%s)", it.State, ev.Type)
+		it.NextDue = nil
+	}
+}
+
+// watchHeld is a notify lane's item with a pull request: only its merge or closing is acted on.
+func (d *decider) watchHeld() {
+	it, pr := &d.it, d.in.Facts.PR
+	switch {
+	case it.State.Stopped():
+		d.stopped()
+	case pr == nil:
+		d.escalate("pull request #%d is gone", it.PR)
+	case pr.Merged || pr.State == "closed":
+		d.ended(pr)
+	default:
+		d.reason = fmt.Sprintf("#%d: lane %s only tells a person; waiting for it to merge or close", pr.Number, d.in.Lane.Name)
+		d.wake(d.in.Poll.Review)
+	}
+}
+
+func (d *decider) tell() {
+	d.actions = append(d.actions, Action{Kind: Tell, Reason: fmt.Sprintf("lane %s only tells a person, and there is something new for them", d.in.Lane.Name)})
+	d.wake(d.in.Poll.Review)
 }
 
 // intakeAdopted decides whether to take on someone else's pull request (ADR-002, ADR-007). A pull

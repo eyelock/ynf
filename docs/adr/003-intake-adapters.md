@@ -54,8 +54,8 @@ where a merge leaves the item waiting until the ticket is closed or gone, and a 
 after `recheck_after` (and a later check, where `checked_at` is reported) starts a new round
 (ADR-002, ADR-006). A source that takes no comments is told of an escalation on the pull request,
 or, before there is one, by one issue per item in the factory's `escalations` repository, holding
-the item, the lane and a link. A code scanning job's item and link name the repository and the
-rule; no alert's file, line or message is written.
+the item, the lane and a link. An alert job's item and link name the repository and what the
+job is grouped by; no alert's file, line, message or secret is written.
 
 **Providers:**
 
@@ -63,6 +63,9 @@ rule; no alert's file, line or message is written.
 |---|---|---|
 | `github` | tracker and forge | github.com and GitHub Enterprise Server, by base URL; one client serves both ports |
 | `github`, `source: code-scanning` | tracker | code scanning alerts of a repository on any GitHub forge, one job per rule; built in as `ghcodescan`; takes no `comment` or `label`; done only when the alerts clear |
+| `github`, `source: dependabot` | tracker | Dependabot alerts with a patched version, one job per package; built in as `ghdeps`; as code scanning otherwise |
+| `github`, `source: secret-scanning` | tracker | secret scanning alerts, one job each, for `notify` lanes only; built in as `ghsecrets`; the secret is always hidden |
+| `github`, `source: issues` | tracker | a repository's open issues matching a query; comments and labels as the forge's issues |
 | `mcp` | tracker | any tracker with an MCP server: JIRA Cloud and Data Center, Linear and others |
 | `command` | tracker | any other source: a program run once for each call, JSON on stdin and stdout |
 | `adhoc` | tracker | work started from a prompt: `get` returns the stored prompt; it takes no `comment` or `label` |
@@ -172,3 +175,4 @@ snapshot and the next step sees fresh facts.
 - 2026-12-28: `done: cleared`, rounds and escalation issues (ynf #328).
 - 2026-12-28: code scanning alerts as a tracker (ynf #329).
 - 2026-12-29: the `command` provider (ynf #331).
+- 2026-12-29: Dependabot alerts, secret scanning and issues as trackers, and `notify` lanes (ynf #330).

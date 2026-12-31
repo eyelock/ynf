@@ -94,7 +94,7 @@
               }
             },
             "then": {
-              "$ref": "#/$defs/codeScanningTracker"
+              "$ref": "#/$defs/githubTracker"
             }
           }
         ]
@@ -315,6 +315,87 @@
         "closed_when": {
           "type": "string",
           "description": "CEL over status and labels: true means the ticket is closed."
+        }
+      }
+    },
+    "githubTracker": {
+      "required": [
+        "provider",
+        "source"
+      ],
+      "properties": {
+        "source": {
+          "enum": [
+            "code-scanning",
+            "dependabot",
+            "secret-scanning",
+            "issues"
+          ],
+          "description": "With provider: github, what is read: code-scanning alerts, dependabot alerts, secret-scanning alerts (for notify lanes only) or issues matching a query."
+        }
+      },
+      "allOf": [
+        {
+          "if": {"required": ["source"], "properties": {"source": {"const": "code-scanning"}}},
+          "then": {"$ref": "#/$defs/codeScanningTracker"}
+        },
+        {
+          "if": {"required": ["source"], "properties": {"source": {"const": "dependabot"}}},
+          "then": {"$ref": "#/$defs/dependabotTracker"}
+        },
+        {
+          "if": {"required": ["source"], "properties": {"source": {"const": "secret-scanning"}}},
+          "then": {"$ref": "#/$defs/secretScanningTracker"}
+        },
+        {
+          "if": {"required": ["source"], "properties": {"source": {"const": "issues"}}},
+          "then": {"$ref": "#/$defs/issuesTracker"}
+        }
+      ]
+    },
+    "dependabotTracker": {
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "const": "github"
+        },
+        "source": {
+          "const": "dependabot"
+        },
+        "recheck_after": {
+          "type": "string",
+          "pattern": "^([0-9]+d|([0-9]+(\\.[0-9]+)?(ms|s|m|h))+)$",
+          "description": "How long after a merge the ticket may stay open before a new round; default 24h."
+        }
+      }
+    },
+    "secretScanningTracker": {
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "const": "github"
+        },
+        "source": {
+          "const": "secret-scanning"
+        }
+      }
+    },
+    "issuesTracker": {
+      "additionalProperties": false,
+      "required": [
+        "query"
+      ],
+      "properties": {
+        "provider": {
+          "const": "github"
+        },
+        "source": {
+          "const": "issues"
+        },
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "description": "With source: issues, a GitHub issue search. ynf adds repo:, is:issue and is:open for each enrolled repository."
         }
       }
     },

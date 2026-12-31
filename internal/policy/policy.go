@@ -61,6 +61,9 @@ type LabelChange struct {
 	Remove []string `yaml:"remove" json:"remove,omitempty"`
 }
 
+// KindNotify is a lane that runs nothing: each new job tells a person.
+const KindNotify = "notify"
+
 // Lane is one lane, with defaults applied after Load.
 type Lane struct {
 	Name string `yaml:"-" json:"name"`
