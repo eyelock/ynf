@@ -82,7 +82,7 @@ func (e *Engine) sweepLane(ctx context.Context, repo string, lane policy.Lane) e
 		found, err := look()
 		if err != nil {
 			// The look is not recorded, so the next sweep looks again; only what an event asks for is.
-			if version != "" && !next.Settle.Equal(last.Settle) {
+			if !next.Settle.Equal(last.Settle) {
 				last.Settle = next.Settle
 				err = errors.Join(err, e.looked(ctx, key, version, last))
 			}
@@ -148,6 +148,8 @@ func (e *Engine) lookDue(ctx context.Context, key string, in policy.Intake) (boo
 			return false, r, "", err
 		}
 		switch version, err = e.Store.Put(ctx, key, doc, version); {
+		case errors.Is(err, store.ErrConflict) && now:
+			return e.lookDue(ctx, key, in) // asked to look: go on from what the other wrote
 		case errors.Is(err, store.ErrConflict):
 			return false, r, "", nil // another instance's sweep has it
 		case err != nil:
@@ -161,15 +163,31 @@ func (e *Engine) lookDue(ctx context.Context, key string, in policy.Intake) (boo
 	return now || !e.Now().Before(schedule.Next(from)), r, version, nil
 }
 
+// looked records a look. A conflict is another look, recorded already: only a later settle time
+// than that one knows of is added to it.
 func (e *Engine) looked(ctx context.Context, key, version string, r lookRecord) error {
-	doc, err := json.Marshal(r)
-	if err != nil {
-		return err
+	for {
+		doc, err := json.Marshal(r)
+		if err != nil {
+			return err
+		}
+		if _, err := e.Store.Put(ctx, key, doc, version); !errors.Is(err, store.ErrConflict) {
+			return err
+		}
+		doc, v, err := e.Store.Get(ctx, key)
+		if err != nil {
+			return err
+		}
+		var other lookRecord
+		if err := json.Unmarshal(doc, &other); err != nil {
+			return fmt.Errorf("%s: %w", key, err)
+		}
+		if !r.Settle.After(other.Settle) {
+			return nil
+		}
+		other.Settle = r.Settle
+		r, version = other, v
 	}
-	if _, err := e.Store.Put(ctx, key, doc, version); err != nil && !errors.Is(err, store.ErrConflict) {
-		return err
-	}
-	return nil // a conflict is another instance's look, recorded already
 }
 
 // searchGitHub runs a github.search intake and reports whether it found anything of the lane's.
